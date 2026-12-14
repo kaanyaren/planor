@@ -5,6 +5,7 @@ import { createWorld } from './world';
 import type { WorldHandle } from './world';
 import { createHud } from './hud';
 import type { CameraMode, HudHandle } from './hud';
+import { createAudio } from './audio';
 
 // Pitch yönü: false = stick mantığı (S/↓ çekme = burun yukarı). İşaret çevirme yalnızca buradadır (AGENTS.md #4).
 const INVERT_PITCH = false;
@@ -47,12 +48,8 @@ const PREVENT_DEFAULT_CODES: ReadonlySet<string> = new Set([
   ...FLIGHT_CODES, 'KeyR', 'KeyP', 'KeyC', 'KeyM',
 ]);
 
-// Ses Wave 4A'da bağlanacak: buraya createAudio() atanır, çağrı noktaları hazırdır.
-interface AudioHandleLike {
-  setFlight(state: FlightState): void;
-  toggleMute(): boolean;
-}
-const audio: AudioHandleLike | null = null;
+// Ses: bağlam tembel kurulur; ilk girdide resume() çağrılır (4A).
+const audio = createAudio();
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
@@ -238,6 +235,7 @@ function boot(): void {
   window.addEventListener('keydown', (e: KeyboardEvent) => {
     if (e.repeat) return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
+    audio.resume(); // ilk kullanıcı girdisi: tembel AudioContext
     if (PREVENT_DEFAULT_CODES.has(e.code)) e.preventDefault();
     if (FLIGHT_CODES.has(e.code)) {
       hud.dismissHelpOnFlightInput();
@@ -250,7 +248,7 @@ function boot(): void {
       togglePause(state);
       if (before === 'paused' && state.mode === 'flying') lastTimeMs = performance.now();
     } else if (e.code === 'KeyC') toggleCameraMode();
-    else if (e.code === 'KeyM') audio?.toggleMute();
+    else if (e.code === 'KeyM') audio.toggleMute();
   }, { signal });
 
   window.addEventListener('keyup', (e: KeyboardEvent) => {
@@ -267,6 +265,7 @@ function boot(): void {
   }, { signal });
 
   canvas.addEventListener('pointerdown', (e: PointerEvent) => {
+    audio.resume();
     if (activePointerId !== null) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     activePointerId = e.pointerId;

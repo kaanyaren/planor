@@ -18,6 +18,13 @@ const EDGE_RISE_M = 650;
 const PLAIN_FLAT_RADIUS_M = 150;
 const PLAIN_BLEND_RADIUS_M = 500;
 const SLOPE_SAMPLE_M = 5;
+const TREE_SEED = 20261215;
+
+// Gökyüzü/ışık (PLAN.md §6): ufuk rengi sisle birebir aynı; güneş güneybatıda, alçak-orta yükseklikte.
+const HORIZON_COLOR_HEX = 0x87b5d6;
+const ZENITH_COLOR_HEX = 0x2b5ea6;
+const SUN_COLOR_HEX = 0xffe9bb;
+const SUN_DIRECTION = new THREE.Vector3(-1600, 1500, 1200).normalize();
 
 export interface WorldHandle {
   renderer: THREE.WebGLRenderer;
@@ -32,6 +39,18 @@ export interface WorldHandle {
 
 function clamp01(value: number): number {
   return Math.min(1, Math.max(0, value));
+}
+
+// mulberry32: tohumlu deterministik PRNG (ağaç/bulut yerleşimi her açılışta aynı).
+function mulberry32(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) | 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
 }
 
 // Kontrol girdisi kırpma: [-1, 1] dışı kırpılır, sonlu değilse 0.
@@ -169,12 +188,74 @@ function terrainAt(x: number, z: number): { y: number; slopeDeg: number } {
   return { y, slopeDeg: (Math.atan(Math.hypot(dhdx, dhdz)) * 180) / Math.PI };
 }
 
+// --- Arazi detay dokusu (runtime canvas; dış asset yok) ---
+
+// 256×256, tohumlu 3 oktav değer gürültüsü → 170-255 gri benek. Vertex renkleriyle çarpılır;
+// temel ton açık olduğu için arazi koyulaşmaz, mesafe solması mipmaps ile düşer.
+function buildTerrainDetailTexture(maxAnisotropy: number): THREE.CanvasTexture {
+  const size = 256;
+  const rng = mulberry32(SEED);
+  const octaveDefs: ReadonlyArray<readonly [number, number]> = [
+    [8, 0.5],
+    [32, 0.3],
+    [128, 0.2],
+  ];
+  const octaves = octaveDefs.map(([cells, amplitude]) => {
+    const values = new Float32Array(cells * cells);
+    for (let i = 0; i < values.length; i++) values[i] = rng();
+    return { cells, amplitude, values };
+  });
+
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Arazi detay dokusu için 2D canvas bağlamı gerekli.');
+  const image = ctx.createImageData(size, size);
+
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      let noise = 0;
+      for (const { cells, amplitude, values } of octaves) {
+        const gx = (x / size) * cells;
+        const gy = (y / size) * cells;
+        const ix = Math.floor(gx);
+        const iy = Math.floor(gy);
+        const sx = smoothstep01(gx - ix);
+        const sy = smoothstep01(gy - iy);
+        const x0 = ((ix % cells) + cells) % cells;
+        const x1 = (x0 + 1) % cells;
+        const y0 = ((iy % cells) + cells) % cells;
+        const y1 = (y0 + 1) % cells;
+        const top = values[y0 * cells + x0] + (values[y0 * cells + x1] - values[y0 * cells + x0]) * sx;
+        const bottom = values[y1 * cells + x0] + (values[y1 * cells + x1] - values[y1 * cells + x0]) * sx;
+        noise += amplitude * (top + (bottom - top) * sy);
+      }
+      const v = Math.round(170 + clamp01(noise) * 85);
+      const p = (y * size + x) * 4;
+      image.data[p] = v;
+      image.data[p + 1] = v;
+      image.data[p + 2] = v;
+      image.data[p + 3] = 255;
+    }
+  }
+  ctx.putImageData(image, 0, 0);
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.anisotropy = maxAnisotropy;
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
 // --- Arazi mesh'i ---
 
-function buildTerrainMesh(): THREE.Mesh {
+function buildTerrainMesh(detailMap: THREE.Texture): THREE.Mesh {
   const vertexCount = GRID_VERTICES * GRID_VERTICES;
   const positions = new Float32Array(vertexCount * 3);
   const colors = new Float32Array(vertexCount * 3);
+  const uvs = new Float32Array(vertexCount * 2);
 
   const grass = new THREE.Color(0x5d9c59);
   const dryGrass = new THREE.Color(0xcbb87a);
@@ -209,6 +290,10 @@ function buildTerrainMesh(): THREE.Mesh {
       colors[index * 3] = color.r;
       colors[index * 3 + 1] = color.g;
       colors[index * 3 + 2] = color.b;
+
+      // Detay dokusu tekrarı UV'ye işli: 120 tile tüm arazide (texture.repeat = 1).
+      uvs[index * 2] = (ix / GRID_N) * 120;
+      uvs[index * 2 + 1] = (iz / GRID_N) * 120;
     }
   }
 
@@ -229,10 +314,11 @@ function buildTerrainMesh(): THREE.Mesh {
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
   geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  geometry.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
   geometry.setIndex(new THREE.BufferAttribute(indices, 1));
   geometry.computeVertexNormals();
 
-  const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0 });
+  const material = new THREE.MeshStandardMaterial({ vertexColors: true, map: detailMap, roughness: 1, metalness: 0 });
   const mesh = new THREE.Mesh(geometry, material);
   mesh.matrixAutoUpdate = false;
   mesh.updateMatrix();
@@ -321,7 +407,7 @@ interface GliderRig {
 }
 
 function buildGlider(): GliderRig {
-  const white = new THREE.MeshStandardMaterial({ color: 0xf5f5f2, roughness: 0.35, metalness: 0.08 });
+  const white = new THREE.MeshStandardMaterial({ color: 0xf5f5f2, roughness: 0.35, metalness: 0.1 });
   const dark = new THREE.MeshStandardMaterial({ color: 0x2b2f33, roughness: 0.7, metalness: 0.1 });
   const canopyMaterial = new THREE.MeshStandardMaterial({
     color: 0x182838,
@@ -411,6 +497,154 @@ function buildGlider(): GliderRig {
   };
 }
 
+// --- Gökyüzü kubbesi / ağaçlar / dekoratif bulutlar (Wave 4B) ---
+
+function buildSkyDome(): THREE.Mesh {
+  const material = new THREE.ShaderMaterial({
+    uniforms: {
+      horizonColor: { value: new THREE.Color(HORIZON_COLOR_HEX) },
+      zenithColor: { value: new THREE.Color(ZENITH_COLOR_HEX) },
+      sunColor: { value: new THREE.Color(SUN_COLOR_HEX) },
+      sunDirection: { value: SUN_DIRECTION },
+    },
+    vertexShader: /* glsl */ `
+      varying vec3 vDir;
+      void main() {
+        vDir = position;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform vec3 horizonColor;
+      uniform vec3 zenithColor;
+      uniform vec3 sunColor;
+      uniform vec3 sunDirection;
+      varying vec3 vDir;
+      void main() {
+        vec3 dir = normalize(vDir);
+        vec3 color = mix(horizonColor, zenithColor, pow(max(dir.y, 0.0), 0.6));
+        color += sunColor * pow(max(dot(dir, sunDirection), 0.0), 32.0);
+        gl_FragColor = vec4(color, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }
+    `,
+    side: THREE.BackSide,
+    depthWrite: false,
+    fog: false,
+  });
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(9000, 32, 15), material);
+  dome.renderOrder = -10;
+  dome.frustumCulled = false;
+  return dome;
+}
+
+function buildTrees(scene: THREE.Scene): void {
+  const targetCount = 1400;
+  const trunkGeometry = new THREE.CylinderGeometry(0.18, 0.28, 2.2, 6);
+  const canopyGeometry = new THREE.ConeGeometry(2.2, 6.5, 7);
+  const trunkMaterial = new THREE.MeshStandardMaterial({ color: 0x6b4a2f, roughness: 1, metalness: 0 });
+  const canopyMaterial = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    roughness: 1,
+    metalness: 0,
+    flatShading: true,
+  });
+  const trunks = new THREE.InstancedMesh(trunkGeometry, trunkMaterial, targetCount);
+  const canopies = new THREE.InstancedMesh(canopyGeometry, canopyMaterial, targetCount);
+  trunks.frustumCulled = false;
+  canopies.frustumCulled = false;
+
+  const rng = mulberry32(TREE_SEED);
+  const matrix = new THREE.Matrix4();
+  const quaternion = new THREE.Quaternion();
+  const euler = new THREE.Euler();
+  const position = new THREE.Vector3();
+  const scaleVec = new THREE.Vector3();
+  const color = new THREE.Color();
+
+  let placed = 0;
+  for (let attempt = 0; attempt < 20000 && placed < targetCount; attempt++) {
+    const angle = rng() * Math.PI * 2;
+    const radius = 3800 * Math.sqrt(rng());
+    const x = Math.cos(angle) * radius;
+    const z = Math.sin(angle) * radius;
+    if (Math.hypot(x, z) < 550) continue; // iniş ovası
+    if (THERMALS.some((t) => Math.hypot(x - t.x, z - t.z) < t.radius * 1.3)) continue;
+    const { dhdx, dhdz } = gradientAt(x, z); // ±5 m sonlu fark (heightAt üzerinden)
+    if ((Math.atan(Math.hypot(dhdx, dhdz)) * 180) / Math.PI > 25) continue;
+
+    const scale = 0.8 + rng() * 0.8;
+    quaternion.setFromEuler(euler.set(0, rng() * Math.PI * 2, 0));
+    scaleVec.set(scale, scale, scale);
+    const rootY = heightAt(x, z) - 0.3;
+
+    matrix.compose(position.set(x, rootY + 1.1 * scale, z), quaternion, scaleVec);
+    trunks.setMatrixAt(placed, matrix);
+    matrix.compose(position.set(x, rootY + (2.2 + 3.25) * scale, z), quaternion, scaleVec);
+    canopies.setMatrixAt(placed, matrix);
+    color.setHSL(0.27 + rng() * 0.05, 0.45, 0.3 + rng() * 0.14);
+    canopies.setColorAt(placed, color);
+    placed++;
+  }
+
+  trunks.count = placed;
+  canopies.count = placed;
+  trunks.instanceMatrix.needsUpdate = true;
+  canopies.instanceMatrix.needsUpdate = true;
+  if (canopies.instanceColor) canopies.instanceColor.needsUpdate = true;
+  scene.add(trunks, canopies);
+}
+
+function buildDecorativeClouds(): THREE.Group {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Bulut dokusu için 2D canvas bağlamı gerekli.');
+  const gradient = ctx.createRadialGradient(128, 128, 0, 128, 128, 128);
+  gradient.addColorStop(0, 'rgba(255, 255, 255, 0.95)');
+  gradient.addColorStop(0.45, 'rgba(255, 255, 255, 0.55)');
+  gradient.addColorStop(1, 'rgba(255, 255, 255, 0)');
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0, 0, 256, 256);
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  // ponytail: tek paylaşılan materyal (sprite başına rotasyon/opaklık yok); yumuşak radyal doku yeterli.
+  const material = new THREE.SpriteMaterial({
+    map: texture,
+    transparent: true,
+    opacity: 0.7,
+    depthWrite: false,
+    fog: false,
+  });
+
+  const group = new THREE.Group();
+  const rng = mulberry32(20261216);
+  const addSprite = (x: number, z: number): void => {
+    const sprite = new THREE.Sprite(material);
+    const width = 200 + rng() * 250;
+    sprite.position.set(x, 2000 + rng() * 500, z);
+    sprite.scale.set(width, width / 2, 1);
+    group.add(sprite);
+  };
+
+  for (const thermal of THERMALS) {
+    for (let i = 0; i < 5; i++) {
+      const angle = rng() * Math.PI * 2;
+      const distance = rng() * 450;
+      addSprite(thermal.x + Math.cos(angle) * distance, thermal.z + Math.sin(angle) * distance);
+    }
+  }
+  for (let i = 0; i < 25; i++) {
+    const angle = rng() * Math.PI * 2;
+    const radius = 3200 * Math.sqrt(rng());
+    addSprite(Math.cos(angle) * radius, Math.sin(angle) * radius);
+  }
+  return group;
+}
+
 // --- createWorld ---
 
 export function createWorld(container: HTMLElement): WorldHandle {
@@ -421,11 +655,13 @@ export function createWorld(container: HTMLElement): WorldHandle {
     throw error;
   }
   renderer.domElement.setAttribute('aria-label', '3D planör simülasyonu');
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.1;
   container.appendChild(renderer.domElement);
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x87b5d6);
-  scene.fog = new THREE.Fog(0x87b5d6, 1800, 6500);
+  scene.background = new THREE.Color(HORIZON_COLOR_HEX);
+  scene.fog = new THREE.Fog(HORIZON_COLOR_HEX, 1800, 6500);
 
   const camera = new THREE.PerspectiveCamera(60, 16 / 9, 0.5, 15000);
   const groundAtOrigin = heightAt(0, 0);
@@ -434,12 +670,20 @@ export function createWorld(container: HTMLElement): WorldHandle {
 
   const hemisphere = new THREE.HemisphereLight(0xcfe6ff, 0x77694e, 0.95);
   scene.add(hemisphere);
-  const sun = new THREE.DirectionalLight(0xffffff, 1.8);
-  sun.position.set(-1200, 2200, 900);
+  const sun = new THREE.DirectionalLight(0xffffff, 2.5);
+  sun.position.copy(SUN_DIRECTION).multiplyScalar(3000);
   scene.add(sun);
   // Gerçek gölge haritası yok; gölge yalnızca blob lekesidir.
 
-  scene.add(buildTerrainMesh());
+  scene.add(buildSkyDome());
+
+  const detailTexture = buildTerrainDetailTexture(
+    Math.min(8, renderer.capabilities.getMaxAnisotropy()),
+  );
+  scene.add(buildTerrainMesh(detailTexture));
+  buildTrees(scene);
+  const cloudGroup = buildDecorativeClouds();
+  scene.add(cloudGroup);
   buildThermalVisuals(scene);
 
   const blobGeometry = new THREE.CircleGeometry(5, 32);
@@ -474,6 +718,9 @@ export function createWorld(container: HTMLElement): WorldHandle {
     gliderRig.group.rotation.y = -headingRad;
     gliderRig.group.rotation.x = pitchRad;
     gliderRig.group.rotation.z = -rollRad;
+
+    // Dekoratif bulutlar çok yavaş sürüklenir (sonlu/pozitif dt dışında 0).
+    cloudGroup.rotation.y += (Number.isFinite(dt) && dt > 0 ? dt : 0) * 0.002;
 
     // Menteşe eksenleri: elevator/kanatçık geometrisi +Z'ye (art kenar) uzanır;
     // rotation.x negatifse art kenar yukarı kalkar. Dümen +Z uzanımıyla
