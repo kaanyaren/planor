@@ -1,9 +1,9 @@
 # Planör Simülatörü — Uygulama Planı
 
-- **Durum:** Plan onaylandı ve gözden geçirildi (rev. 2), uygulama başlamadı
+- **Durum:** Plan onaylandı ve gözden geçirildi (rev. 3), uygulama başlamadı
 - **Tarih:** 2026-12-14
 - **Repo:** `kaanyaren/planor` (private)
-- **Hedef:** Tarayıcıda çalışan, kurulum gerektirmeyen, tek oyunculu 3D planör (süzülerek uçan yelken kanatlı uçak) simülatörü
+- **Hedef:** Tarayıcıda çalışan, kurulum gerektirmeyen, tek oyunculu 3D planör (motoru olmayan, süzülerek uçan uçak) simülatörü
 
 > Bu plan, uygulama için yeterli netliktedir: denklemler, işaret kuralları, başlangıç koşulları,
 > durum geçişleri ve kabul ölçütleri sabittir. Kod ile plan çelişirse önce bu dosya güncellenir,
@@ -28,9 +28,11 @@ yalnızca uyarı gösterir (bölüm 8).
 1. Tarayıcıda `npm run dev` ile açılabilen, dağıtımda statik dosya üreten uygulama.
 2. Sezgisel kontroller: burun (pitch), kanat yatışı (roll), istikamet (yaw).
 3. İnandırıcı süzülüş hissi: hız arttıkça alçalma hızı artar, yavaşlayınca stall olur, termalde tırmanılır.
+   Eller serbest (nötr çubuk) planör en iyi süzülüşe yakın uçar; oyuncu yalnızca düzeltme yapar.
 4. Yumuşak iniş ve çarpma ayrımı; uçuş istatistikleri (süre, yatay mesafe, azami irtifa MSL).
 5. 60 FPS hedefi, orta seviye dizüstü donanımında.
 6. Ağ isteği, hesap ve telemetri yok; uygulama çevrimdışı çalışır, hiçbir veri göndermez.
+7. Klavye düzeni fark etmeksizin (Türkçe Q/F, AZERTY) aynı fiziksel tuşlar aynı işi yapar.
 
 ### Hedef dışı (MVP'de yok)
 
@@ -52,7 +54,7 @@ yalnızca uyarı gösterir (bölüm 8).
 | Runtime | **Node ≥ 20 LTS + npm** | Vite'ın güncel sürümlerinin tabanı; `package-lock.json` commit edilir, kurulum tekrarlanabilir olur |
 | Dil | **TypeScript (strict)** | Fizik sabitleri ve durum makinesi tip güvenli olur; `strict: true` zorunlu |
 | UI çerçevesi | **Yok (vanilla)** | Ekranın %95'i canvas; HUD saf DOM/CSS ile yapılır. React bu iş için ölü ağırlıktır |
-| 3D motor | **Three.js (WebGL)** | Tarayıcı standardı, su katılmamış WebGL kodundan çok daha hızlı geliştirme |
+| 3D motor | **Three.js (WebGL)** | Tarayıcı standardı, su katılmamış WebGL kodundan çok daha hızlı geliştirme. `three` + `@types/three` eşleşen sürümlerle kurulur, `package-lock.json`'a sabitlenir |
 | Fizik | **Özel uçuş modeli** | Rapier/cannon-es katı cisim motorları uçuşa uygun değildir; lift/drag hesabı saf fonksiyondur ve birim test edilebilir |
 | Test | **Vitest** | Sadece uçuş modelinin saf fonksiyonları test edilir |
 | Dağıtım | Statik dosyalar | Herhangi bir statik host; sunucu kodu yok |
@@ -87,8 +89,8 @@ src/
   hud.ts              DOM göstergeleri: hız, irtifa, vario, pusula, süzülüş oranı, uyarılar, overlay'ler
   style.css           HUD ve overlay stilleri (sistem fontu, harici font yok)
   flightModel.test.ts Vitest birim testleri
-vite.config.ts
-tsconfig.json
+vite.config.ts        base: './' — dist/ herhangi bir alt yoldan (GitHub Pages proje sitesi dahil) açılır
+tsconfig.json         strict: true
 package.json          ("name": "planor" — ASCII, klasör adındaki ö kullanılmaz)
 ```
 
@@ -98,7 +100,8 @@ Paket adı repo adıyla aynı ASCII biçimi kullanır (`planor`).
 ### Veri akışı (her kare)
 
 1. Klavye/pointer girdisi → `Input` nesnesi (pitch/roll/yaw, -1..1). İşaret çevirme (`INVERT_PITCH`) burada, fizikte değil.
-2. `stepFlight(state, input, dt, env)` → yeni uçuş durumu, varsa durum geçişi (`landed`/`crashed`).
+2. `stepFlight(state, input, dt, env)` → durumu yerinde günceller ve döndürür; varsa durum geçişi (`landed`/`crashed`)
+   ve çarpma sebebi (`crashReason`) burada belirlenir.
 3. `world.ts` planör grubunun konum/rotasyonunu durumdan (bölüm 7 işaret tablosu) ve kontrol yüzeylerini yazar;
    kamera ve blob gölge durumu izler.
 4. `hud.ts` göstergeleri günceller; durum değişiminde overlay gösterir. Metinler değiştiğinde yazılır (~10 Hz'e doğal olarak iner).
@@ -108,7 +111,8 @@ Paket adı repo adıyla aynı ASCII biçimi kullanır (`planor`).
 - Render döngüsü `requestAnimationFrame`; `dt` 33 ms'de kırpılır. Sonuç: sekme geri planda kaldığında oyun
   gerçek zamana göre yavaşlar (slow-motion) ama fizik patlaması olmaz. Kabul edilen ödünleşim budur.
 - Fizik, en fazla 1/60 s'lik alt adımlarla koşar (`ceil(dt / (1/60))` adım). 120 Hz ekranda fizik de 120 Hz olur;
-  alt adım sınırı düşük FPS'de kararlılık ve zemin tünellemesi (alt bölüm 5) için vardır. Biriktirici (accumulator) yoktur.
+  alt adım sınırı düşük FPS'de kararlılık ve zemin tünellemesi (bölüm 5) için vardır. Biriktirici (accumulator) yoktur.
+  `dt ≤ 0` ise kare atlanır.
 - Duraklatmada (`mode: 'paused'`) fizik adımı atılmaz ve dönüşte `lastTime` sıfırlanır; sıçrama olmaz.
 - Sekme `visibilitychange` ile gizlendiğinde uçuşta ise oyun otomatik duraklatılır (bölüm 8).
 
@@ -116,6 +120,26 @@ Paket adı repo adıyla aynı ASCII biçimi kullanır (`planor`).
 
 Bu bölümdeki sıra ve formüller, uygulama kodundaki hesap sırasının kendisidir. Sabitler tek tablodan
 (`flightModel.ts` üstündeki `CONFIG` nesnesi) okunur; kodun başka yerinde sihirli sayı kullanılmaz.
+
+### Arayüz
+
+```ts
+interface Thermal { x: number; z: number; radius: number; maxLift: number; topAgl: number }
+interface Env {
+  terrainAt(x: number, z: number): { y: number; slopeDeg: number }
+  thermals: readonly Thermal[]
+}
+type Mode = 'flying' | 'paused' | 'landed' | 'crashed'
+stepFlight(state: FlightState, input: Input, dt: number, env: Env): FlightState
+togglePause(state: FlightState): FlightState      // yalnızca flying ↔ paused; diğer modlarda değiştirmez
+createInitialState(env: Env): FlightState
+nextStalled(stalled: boolean, aoaDeg: number, v: number): boolean   // histerezis kuralı, saf fonksiyon
+```
+
+- `stepFlight` durumu **yerinde** günceller ve aynı nesneyi döndürür; kare başına ayırma (allocation) yoktur.
+  Testler önce `structuredClone` ile klonlar. `FlightState` yalnızca veri içerir (fonksiyon, gizli durum yok).
+- `stepFlight`'e verilen `dt` bir alt adım süresidir (≤ 1/60 s); bölme işini `main.ts` döngüsü yapar (bölüm 4).
+- `nextStalled` ayrı saf fonksiyondur; histerezis eşikleri doğrudan test edilir (bölüm 11 test 3).
 
 ### Koordinat ve işaret kuralları
 
@@ -141,6 +165,7 @@ thermalLift:  m/s          o anki termal katkısı
 varioTotal:   m/s          varioAero + thermalLift (görüntülenen ve konumda kullanılan)
 flightTimeS, distanceM (yatay), maxAltM (MSL)   istatistikler; yalnızca 'flying' modunda artar
 mode:         'flying' | 'paused' | 'landed' | 'crashed'
+crashReason:  string | null   yalnızca 'crashed' modunda dolu (bölüm 5 zemin tablosu)
 ```
 
 ### Sabitler ve türetilmiş hedefler
@@ -153,56 +178,90 @@ mode:         'flying' | 'paused' | 'landed' | 'crashed'
 | Cd0 | 0.011 | Sıfır kaldırma sürüklemesi |
 | k | 0.02 | İndüklenmiş sürükleme: Cd += k·Cl² |
 | Cl eğimi | α başına 0.09 | Cl = clamp(0.09·α, −0.8, 1.4) |
-| Stall açısı | α > 15° | Altında Cl ×0.5 ve burun düşürme (aşağıda) |
-| En iyi süzülüş | ~90 km/h (25 m/s) | Hedef L/D > 25, beklenen batma ~0.7 m/s |
-| Stall hızı (türetilmiş) | ~64 km/h (17.8 m/s) | v = √(2mg / (ρ·S·Clmax)); UI'da 18 m/s altı "stall bölgesi" sayılır |
-| Hız sınırı | 75 m/s (270 km/h) | Üstünde kırpılır; normal dalışlarda sürükleme dengeyi çok altında kurar |
+| **Trim açısı** | **+6°** | Nötr çubukta pitch hedefi; eller serbest süzülüş |
+| Pitch hedefi | `clamp(6° + input.pitch · 22°, −16°, +25°)` | Tam ileri −16°, tam geri +25° |
+| Roll hedefi | `input.roll · 50°` | |
+| Tutum hızları | pitch 45°/s, roll 90°/s | Hız sınırlı yaklaşım; ayrı yumuşatma yok |
+| Tutum sınırları | pitch [−35°, +25°], roll [−70°, +70°] | Akrobasi bilinçli olarak yok |
+| Stall girişi | α > 15° **veya** v < 17.8 m/s | Türetilmiş stall hızı ≈ 64 km/h: √(2mg / (ρ·S·Clmax)) |
+| Stall çıkışı | α < 12° **ve** v > 19.5 m/s | Histerezis; eşikte kare kare açılıp kapanmayı önler |
+| Stall etkileri | Cl ×0.5, pitch hızına −25°/s, kanat düşmesi ±12°/s | Kanat düşmesi işareti mevcut roll işaretine göre (roll = 0 → +) |
+| Uçuş yolu açısı γ | [−70°, +45°] | |
+| Hız v | [0, 75] m/s | Üstünde kırpılır; sürükleme normal dalışta dengeyi çok altında kurar |
+| İniş eşikleri | sink ≤ 1.5 m/s, \|roll\| ≤ 12°, pitch ≥ −8°, eğim ≤ 15° | Sink = −varioTotal |
+| Dünya sınırı | \|x\|, \|z\| ≤ 3900 m | 3600 m üstünde HUD uyarısı |
+| Termal tavanı | 1800 m AGL; toplam katkı ≤ 6 m/s | Üst zarf 1400–1800 m arasında söner (bölüm 6) |
 
-Denge kontrolü (25 m/s, düz süzülüş): L ≈ mg için Cl ≈ 0.71 (α ≈ 8°), D ≈ 146 N,
-sin γ ≈ −D/mg → vario ≈ −0.74 m/s, L/D ≈ 33. Bu değerler bölüm 11 test 1'in aralık kaynağıdır.
+Tüm bu değerler `CONFIG` nesnesindedir; ayar değişikliği tek yerden yapılır ve test aralıkları bölüm 11'dedir.
+
+### Beklenen denge değerleri (ayar ve test kaynağı)
+
+| Durum | Denge / sonuç |
+|---|---|
+| Nötr çubuk, düz süzülüş | v ≈ 25,3 m/s (91 km/h), γ ≈ −1,7°, sink ≈ 0,75 m/s, α ≈ 7,7°, L/D ≈ 33 |
+| 50° yatışta dönüş | v ≈ 30 m/s, sink ≈ 1,3 m/s, yaw ≈ 22°/s, yarıçap ≈ 80 m |
+| Tam burun aşağı (hedef −16°) | γ ≈ −22°, 4 s içinde v > 32 m/s |
+| Tam burun yukarı (hedef +25°) | α > 15° → stall; çubuk geri çekili kaldıkça hız düşer, kurtuluş için çubuk ileri itilir |
+| Spawn termali merkezi (3,2 m/s) + nötr süzülüş | varioTotal ≈ +2,5 m/s |
+
+Bu değerler bölüm 5'teki denklemlerden analitik olarak türetildi; kod bunlardan belirgin saparsa hata denklemlerdedir.
 
 ### Hesap adımları (her fizik alt adımı, bu sırayla)
 
-`mode` `landed`/`crashed`/`paused` ise adımın hava kısmı atlanır (zemin yuvarlanması aşağıda ayrıdır);
-adım yalnızca `flying` modunda aşağıdaki sırayla işler:
+Her adım önceki adımın güncellediği değerleri okur (açık Euler; dt ≤ 1/60 s olduğu için kararlıdır).
+`mode` `flying` değilse hava adımları atlanır: `paused`/`crashed` hiçbir şeyi değiştirmez, `landed` yalnızca
+yuvarlanmayı işler (aşağıda).
 
-1. **Tutum hedefleri:** `pitchTarget = clamp(input.pitch · 20°, −30°, +20°)`,
-   `rollTarget = input.roll · 50°`. Açılar hedefe **hız sınırlı** yaklaşır
-   (pitch ≤ 60°/s, roll ≤ 90°/s): ek üstel yumuşatma yoktur, gecikme hissi tek kaynaktan gelir.
-   Durum sınırları: pitch ∈ [−35°, +25°], roll ∈ [−70°, +70°] (akrobasi bilinçli olarak yoktur).
-2. **Hücum açısı:** `aoa = pitchDeg − gammaDeg`, Cl hesabı için [−12°, +25°] aralığına kırpılır.
-3. **Kaldırma katsayısı:** `Cl = clamp(0.09 · aoa, −0.8, 1.4)`.
-   Stall koşulu (`aoa > 15°` veya `v < 17.8 m/s`): `Cl *= 0.5`, `stalled = true`,
-   burun düşürme: bu adımda `pitchTarget -= 20°` uygulanır (etki adım 1'e ikinci geçişle değil,
-   pitch hızına doğrudan `−25°/s` ek hız olarak yansır) ve deterministik kanat düşmesi:
-   `rollDeg += (rollDeg ≥ 0 ? +1 : −1) · 12°/s · dt` (rastgele yoktur; testler deterministiktir).
-4. **Kuvvetler:** `q = 0.5 · ρ · v²`, `L = q·S·Cl`, `D = q·S·(Cd0 + k·Cl²)`.
-5. **Uçuş yolu açısı:** `dγ/dt = (L·cos(roll) − m·g·cos(γ)) / (m · max(v, 5))` (rad/s).
-   γ ∈ [−70°, +45°] kırpılır. Yatışta kaldırmanın dikey bileşeni azaldığı için dönüşte batma artar; ayrı "dönüş batması" terimine gerek yoktur.
-6. **Hız:** `dv/dt = −D/m − g·sin(γ)`; `v ∈ [0, 75]` kırpılır.
-7. **Yön:** `dψ/dt = L·sin(roll) / (m · max(v,5) · max(cos γ, 0.3))` + `input.yaw · 6°/s`.
-   Rudder yalnızca küçük katkı ve görseldir; ana dönüş yatıştan gelir.
-8. **Dikey hız:** `varioAero = v·sin(γ)`, `thermalLift = thermalLiftAt(...)` (bölüm 6),
-   `varioTotal = varioAero + thermalLift`. Termal, hava kütlesini yukarı taşıdığı için konuma eklenir;
-   α ve v'ye etkisi MVP'de yoktur (bilinçli basitleştirme).
-9. **Konum:** yatay hız `vh = v·cos(γ)`; `x += sin(ψ)·vh·dt`, `z += −cos(ψ)·vh·dt`, `y += varioTotal·dt`.
-10. **İstatistik:** `flightTimeS += dt`; `distanceM += vh·dt`; `maxAltM = max(maxAltM, y)`.
-11. **Zemin ve sınır:** adım 12–13'teki kontroller.
+1. **Tutum (A):** `pitchTarget = clamp(6° + input.pitch · 22°, −16°, +25°)`, `rollTarget = input.roll · 50°`.
+   Hız sınırlı yaklaşım: `pitchDeg += clamp(pitchTarget − pitchDeg, −45°/s·dt, +45°/s·dt)`; roll için aynısı 90°/s ile.
+   `stalled` ise bu adımda ayrıca pitch hızına −25°/s eklenir (burun düşürme) ve kanat düşmesi uygulanır:
+   `rollDeg += (rollDeg ≥ 0 ? +1 : −1) · 12°/s · dt` (rastgelelik yok; testler deterministik).
+   Sonra durum sınırları uygulanır: pitch ∈ [−35°, +25°], roll ∈ [−70°, +70°].
+   Nötr çubukta hedef trim açısıdır (+6°): planör eller serbest en iyi süzülüşe yakın uçar.
+2. **Hücum açısı ve stall (B):** `aoa = clamp(pitchDeg − gammaDeg, −12°, +25°)`; `aoaDeg` alanına yazılır.
+   `stalled = nextStalled(stalled, aoa, v)`: giriş `aoa > 15° veya v < 17.8`, çıkış `aoa < 12° ve v > 19.5`.
+   (Stall etkileri B'de hesaplanan bayrağı C'de kaldırmada, bir sonraki alt adımda da tutumda kullanır;
+   16 ms gecikme fark edilmez.)
+3. **Kuvvetler (C):** `Cl = clamp(0.09 · aoa, −0.8, 1.4)`; `stalled` ise `Cl *= 0.5`.
+   `q = 0.5 · ρ · v²`, `L = q·S·Cl`, `D = q·S·(Cd0 + k·Cl²)`.
+4. **Uçuş yolu açısı (D):** `γ += (L·cos(roll) − m·g·cos γ) / (m · max(v, 5)) · dt` (radyan); γ ∈ [−70°, +45°] kırpılır.
+   Yatışta kaldırmanın dikey bileşeni azaldığı için dönüşte batma kendiliğinden artar; ayrı terim yoktur.
+5. **Hız (E):** `v += (−D/m − g·sin γ) · dt`; v ∈ [0, 75] m/s kırpılır.
+6. **Yön (F):** `ψ += (L·sin(roll) / (m · max(v,5) · max(cos γ, 0.3)) + input.yaw · 6°/s) · dt`; [0, 360)'a sarılır.
+   Dümen yalnızca küçük katkıdır; ana dönüş yatıştan gelir.
+7. **Dikey hız ve termal (G):** `varioAero = v·sin γ`; `thermalLift = thermalLiftAt({x, y, z}, env)` (bölüm 6);
+   `varioTotal = varioAero + thermalLift`. Termal hava kütlesini yükselttiği için konuma eklenir; α ve v'ye
+   etkisi MVP'de yoktur (bilinçli basitleştirme).
+8. **Konum (H):** `vh = v·cos γ`; `x += sin(ψ)·vh·dt`; `z += −cos(ψ)·vh·dt`; `y += varioTotal·dt`.
+   Sonra sınır kırpma: `x, z ∈ [−3900, 3900]`.
+9. **İstatistik (I):** `flightTimeS += dt`; `distanceM += vh·dt`; `maxAltM = max(maxAltM, y)`.
+10. **Zemin (J):** `ground = env.terrainAt(x, z)`; `y ≤ ground.y + 0.6` ise temas değerlendirmesi (aşağıda).
 
 ### Zemin teması, iniş yuvarlanması, çarpma
 
-`env.terrainAt(x, z)` → `{ y, slopeDeg }` (bölüm 6). Temas: `y ≤ groundY + 0.6`.
+`env.terrainAt(x, z)` → `{ y, slopeDeg }` (bölüm 6). Temas: `y ≤ ground.y + 0.6` (iniş takımı payı).
+Temas anında, o alt adımdaki değerlere göre tek karar fonksiyonu (`classifyTouchdown`):
 
-- **Yumuşak iniş** (`landed`): temas anında `varioTotal ≥ −1.5 m/s`, `|roll| ≤ 12°`, `pitch ≥ −8°`, `slopeDeg ≤ 15°`.
-  Sonrasında **yer yuvarlanması**: `v` üstel söner (`v *= exp(−dt/0.7)`, 0.1 altında 0), konum heading boyunca
-  zeminde ilerler, pitch/roll 30°/s ile sıfıra döner, girdiler yoksayılır. İstatistikler temas anında donar
-  (yuvarlanma mesafesi/süresi istatistiğe girmez).
-- **Çarpma** (`crashed`): temas anındaki ilk ihlal sebebi overlay'de gösterilir; öncelik sırası:
-  `slopeDeg > 15°` → "Eğimli zemine iniş", `varioTotal < −3 m/s` → "Çok sert iniş",
-  `|roll| > 12°` → "Yatışla temas", `pitch < −8°` → "Burunla temas", diğer → "Çarptı".
-  (1.5 ile 3 m/s arası sink yumuşak iniş sayılmaz ama "çok sert" de değildir; bu aralıkta temas
-  `crashed` olur ve sebep metni "Sert iniş" olarak gösterilir. Mükemmel aralık testle ayarlanır; eşikler `CONFIG`'tedir.)
-- `crashed` durumunda konum ve hız donar; kamera planörü izlemeye devam eder.
+| Öncelik | Koşul | Sonuç |
+|---|---|---|
+| — | Dördü de sağlanıyor: eğim ≤ 15°, \|roll\| ≤ 12°, pitch ≥ −8°, varioTotal ≥ −1.5 m/s | `landed` (yumuşak iniş) |
+| 1 | eğim > 15° | `crashed`: "Eğimli zemine iniş" |
+| 2 | \|roll\| > 12° | `crashed`: "Yatışla temas" |
+| 3 | pitch < −8° | `crashed`: "Burunla temas" |
+| 4 | varioTotal ≤ −3.0 m/s | `crashed`: "Çok sert iniş" |
+| 5 | kalan: −3.0 < varioTotal < −1.5 m/s | `crashed`: "Sert iniş" |
+
+Öncelik sırası, birden çok koşul aynı anda ihlal edilirse hangi metnin yazılacağını belirler;
+`crashReason` durumda saklanır, HUD yalnızca okur. Temas alt adımında konum zemine oturtulur (`y = ground.y + 0.6`).
+
+- **İniş yuvarlanması** (`landed`): sonraki alt adımlarda hava kuvvetleri hesaplanmaz. `v *= exp(−dt/0.7)`
+  (v < 0.1 → 0), konum heading yönünde ilerler (`vh = v`), `y = terrainAt(x, z).y + 0.6`, pitch/roll 30°/s ile
+  0'a döner, girdiler yoksayılır. İstatistikler temas anında donar. Yuvarlanma zemindeki eğimi takip etmez
+  (görsel olarak düz kalır); en fazla ~25 m sürer, sınır kırpma yine uygulanır. HUD'da `landed`/`crashed` sonrası
+  STALL, TERMAL ve süzülüş oranı gizlenir; yumuşatılmış vario 0'a söner (fizikteki alan donmuş kalsa da).
+- **Çarpma** (`crashed`): durum donar; sonraki adımlar hiçbir şeyi değiştirmez; `R` gerekir.
+- **Mod geçişleri:** `paused` yalnızca `flying`'den girilir; `landed`/`crashed` sırasında `P` yoksayılır;
+  `R` hangi modda olunursa olsun `flying` başlangıç durumuna döner.
 
 ### Dünya sınırı
 
@@ -215,26 +274,32 @@ kenar dağları ürettiği için (bölüm 6) görsel uçurum oluşmaz. Sonsuz d�
 | Alan | Değer |
 |---|---|
 | Konum | (0, `terrainAt(0,0).y + 1200`, 0) — yani 1200 m AGL |
-| heading / pitch / roll | 0° (kuzey) / +6° / 0° |
-| gamma | −2° (α = 8°) — dengeye yakın başlar, ilk saniyede dalış oluşmaz |
+| heading / pitch / roll | 0° (kuzey) / +6° (= trim, çubuk nötr) / 0° |
+| gamma | −2° (α = 8°) — dengeye yakın başlar; pitch trim ile aynı olduğu için eller serbest düz süzülüşe oturur |
 | velocity | 25 m/s |
 | İstatistikler | 0; `maxAltM` başlangıç irtifası |
+| mode | `flying`, `crashReason: null` |
 
-Reset (`R`) bu durumu birebir kurar, kamera anında konumlanır (kaydırma yok), bekleyen tuşlar temizlenir,
-HUD yumuşatılmış vario göstergesi sıfırlanır. İki reset arası durum bit-bit aynı olmalıdır (test 10).
+Reset (`R`) `createInitialState(env)` durumunu birebir kurar, modu `flying` yapar, kamerayı anında konumlandırır
+(kaydırma yok; bakış ofseti ve mesafe varsayılan değere döner), HUD yumuşatma tamponlarını sıfırlar.
+Basılı tuşlar canlı kalır (takılı tuşlar zaten `blur`/`visibilitychange` ile temizlenir). İki reset arası durum
+bit-bit aynı olmalıdır (test 10).
 
 ## 6. Dünya: arazi, termaller, gökyüzü
 
 ### Yükseklik alanı (tek kaynak)
 
 - Izgara: 8 × 8 km, 256×256 segment → 257×257 köşe, `Float32Array` yükseklik alanı `world.ts`'te bir kez üretilir.
-  Arazi mesh'i bu alanın köşelerinden kurulur; çarpışma örnekleyicisi aynı alan üzerinde **çift doğrusal** örnekleme yapar.
-  (İki kaynak arasındaki köşe-üçgen farkı en fazla birkaç metre mertebesindedir; 0.6 m temas payı ve alt adımlar bunu tolere eder — bölüm 13.)
+  Arazi mesh'i bu alanın köşelerinden kurulur. `terrainAt` aynı ızgarada mesh ile **aynı üçgen bölünmesini** kullanır:
+  her hücre aynı köşegenden iki üçgene ayrılır, örnek noktanın üçgeni seçilip barycentric interpolasyon yapılır.
+  Hücreyi üçgenlere bölen yardımcı işlev hem mesh kurulumunda hem `terrainAt`'te kullanılır; böylece görünen zemin ile
+  çarpışma zemini birebir aynı yüzeydir (çift doğrusal örnekleme köşegen boyunca görsel zeminden sapardı).
 - Gürültü: tohumlu (seed `20261214`) değer gürültüsünden 4 oktav fBm. Taban vadi ~100 m, sırtlar ~+450 m mertebesinde.
 - **Kenar halkası:** yarıçap > 3000 m'de yükseklik yumuşakça +650 m'ye kadar çıkar (sınır duvarı hissi, bölüm 5).
 - **İniş ovası:** merkez (0,0) çevresinde yarıçap 150 m tam düz, 150–500 m arasında yumuşak geçiş.
   Düz değer, düzleştirme öncesi merkez yüksekliğidir. Ovanın köşe rengi açık kuru çimdir (iniş alanı görsel işareti).
-- `terrainAt(x, z)`: çift doğrusal yükseklik + sonlu farklarla (`±5 m`) eğim `slopeDeg`. Fizik yalnızca bu arayüzü görür.
+- `terrainAt(x, z)`: ızgara dışı koordinat en yakın kenar hücresine kırpılır (NaN yok); üçgen interpolasyonlu yükseklik +
+  sonlu farklarla (`±5 m`, aynı örnekleyiciyle) eğim `slopeDeg`. Fizik yalnızca bu arayüzü görür.
 - Renk: köşe renkleri — yükseklik ve eğime göre çimen / kaya / kar; ovanın özel rengi. Doku dosyası yok.
 - Mesh: köşe konumları yükseklik alanından yazılır (`PlaneGeometry` döndürülüp yüksekliği alanla doldurulur).
   Kamera yakınında yoğunlaştırma (LOD) yoktur.
@@ -253,20 +318,23 @@ Veri `flightModel.ts` içindedir (fizik de görsel de aynı listeyi okur); topla
 | (300, −1900) | 100 m | 2.2 m/s | |
 
 ```
-thermalLiftAt(pos, groundY, thermals):
+thermalLiftAt(pos, env):                       // her kolonun topAgl = 1800
+  groundY = env.terrainAt(pos.x, pos.z).y
+  agl = max(0, pos.y - groundY)
   toplam = 0
-  for each t:
-    d = yatay uzaklık; falloff = exp(-(d/t.radius)²)
-    agl = pos.y - groundY
-    üst zarf:   agl < top-400 ise 1; top-400..top arasında doğrusal 0'a iner (top = 1800 m AGL)
-    alt zarf:   agl < 10 m ise agl/10'a ölçeklenir (zeminde havada asılı kalmayı önler)
-    toplam += t.maxLift * falloff * üst * alt
-  return min(toplam, 6 m/s)     // üst üste binen kolonlar süper asansör yapmaz
+  for each t in env.thermals:
+    d = hypot(pos.x - t.x, pos.z - t.z)
+    falloff = exp(-(d / t.radius)²)
+    ustZarf = clamp((t.topAgl - agl) / 400, 0, 1)   // 1400 m AGL'ye kadar tam, 1800 m'de sıfır
+    altZarf = clamp(agl / 10, 0, 1)                  // yerden 10 m içinde söner (zeminde asılı kalmayı önler)
+    toplam += t.maxLift * falloff * ustZarf * altZarf
+  return min(toplam, 6)                              // üst üste binen kolonlar süper asansör yapmaz
 ```
 
-Görsel: her kolon için açık silindir (`CylinderGeometry`, yarıçap = kolon yarıçapı, yükseklik = top − merkez zemini;
-opaklık 0.07, `depthWrite: false`, çift yüz) + üstünde düzleştirilmiş beyaz küme demeti (termal tepesi bulutu hissi,
-opaklık ~0.85). Silindir merkez zemini `terrainAt` ile bulunur; veri tek kaynaktan gelir.
+Görsel: her kolon için açık silindir (`CylinderGeometry`, yarıçap = kolon yarıçapı; tabanı kolon yarıçapı içindeki
+en düşük zemin kotunun 5 m altı, üstü merkez zemini + 1800 m; opaklık 0.07, `depthWrite: false`, çift yüz,
+`renderOrder` saydamların arkasında) + üstünde düzleştirilmiş beyaz küme demeti (termal tepesi bulutu hissi,
+opaklık ~0.85). Silindir verisi `THERMALS` listesinden okunur; veri tek kaynaktan gelir.
 
 ### Gökyüzü, ışık, gölge
 
@@ -306,6 +374,9 @@ Test 4/5 ve manuel "işaret kontrolü" bunu yakalar; tablo değişirse testler g
 | Kanopi | Yarım küre, koyu yarı saydam | Kokpit hissi |
 | İniş takımı | Küçük tekerlek (silindir) | Zemin temasında görsel dayanak; 0.6 m temas payı bunun karşılığıdır |
 
+Kontrol yüzeyi açıları girdiden sürülür (`yüzey = input · 20°`, kare başına lerp ile yumuşatılır); fiziksel
+tutum açılarından değil, oyuncunun çubuğundan gelir — dümen (rudder) dahil. `lerp(x, y, 1 − exp(−dt/0.08))` tek satırlık yumuşatmadır.
+
 Ölçek: gerçek planör yaklaşık 15 m kanat açıklığı, 6.8 m uzunluk. Sahne birimleri metredir.
 
 ## 8. Kontroller, girdi kenar durumları ve HUD
@@ -324,34 +395,55 @@ Test 4/5 ve manuel "işaret kontrolü" bunu yakalar; tablo değişirse testler g
 | `C` | Kamera modu: takip ↔ serbest yörünge |
 | `H` | Yardım overlay'i aç/kapat |
 | `M` | Sesi aç/kapat — **yalnızca adım 10 (ses) uygulanırsa**; uygulanmazsa bu satır yardım metninden de silinir |
-| Fare sürükle / tekerlek | Takipte bakış ofseti ve kamera mesafesi (8–25 m); serbest modda yörünge ve yakınlaştırma (5–60 m) |
+| Fare sürükle | Takipte geçici bakış ofseti (bırakınca sönümlenir); serbest modda yörünge döndürme |
+| Tekerlek | Kamera mesafesi: takipte 8–25 m, serbest modda 5–60 m; sayfa kaydırmaz |
 
-Karar: pitch varsayılanı stick mantığındadır (çek = burun yukarı). Çevirme tek sabitle (`INVERT_PITCH`, `main.ts` girdi katmanında) yapılır;
-fizik işareti her zaman "+ = yukarı"dır. İlk oyun testinde kafa karıştırırsa değer çevrilir ve yardım metni güncellenir.
+Karar: pitch varsayılanı stick mantığındadır (çek = burun yukarı), nötr çubuk trim açısını (+6°) tutar.
+Çevirme tek sabitle (`INVERT_PITCH`, `main.ts` girdi katmanında) yapılır; fizik işareti her zaman "+ = yukarı"dır.
+İlk oyun testinde kafa karıştırırsa değer çevrilir ve yardım metni güncellenir.
 
 ### Girdi kenar durumları
 
-- Tuşlar bir `Set`'te tutulur; pencere `blur` olunca ve sekme gizlenince **tamamı temizlenir** (takılı kalma yok).
-- Ok tuşları ve `Space` için `preventDefault` (sayfa kayması yok). `keydown` tekrarları (auto-repeat) yoksayılır.
+- Tuş eşlemesi `event.code` ile yapılır (`KeyW`, `ArrowUp`...): fiziksel tuşa bakar; Türkçe Q/F veya AZERTY gibi
+  düzen farklarında aynı konumdaki tuş aynı işi yapar. `event.key` kullanılmaz (harf eşlemesi düzen değişince kayar).
+- `Ctrl`/`Meta`/`Alt` ile gelen kombinasyonlara karışılmaz (tarayıcı kısayolları korunur); yalnızca modifiersız tuşlar işlenir
+  ve yalnızca oyunun kullandığı kodlar için `preventDefault` çağrılır (ok tuşları sayfayı kaydırmaz).
+- `keydown` tekrarları (auto-repeat) yoksayılır; tuşlar bir `Set`'te tutulur.
+- Kilitlenme güvenliği: pencere `blur` olunca ve sekme gizlenince tuş seti **tamamıyla** temizlenir; sürükleme
+  `pointerup`/`pointercancel`/`lostpointercapture` ile biter (takılı kalan tuş veya hayalet sürükleme olmaz).
 - Karşıt tuşlar (örn. `A`+`D`) toplamı sıfırlanır; girdiler [−1, 1]'e kırpılır. İki olay tek karede çelişkili sonuç üretmez.
-- Sekme gizlenirse (visibilitychange) uçuşta ise otomatik `paused`; dönünce kullanıcı `P` ile devam eder.
-- Fare/dokunma için Pointer Events kullanılır; canvas `touch-action: none`'dur (sürükleme sayfayı kaydırmaz).
-- Salt dokunmatik cihazda (`matchMedia('(pointer: coarse)')` ve ince işaretçi yoksa) HUD'da "Bu simülatör klavye gerektirir"
-  rozeti çıkar. Uçuş dokunmatik kontrolü yoktur — rozet yeterli ve dürüsttür.
+- Sekme gizlenirse (`visibilitychange`) mod `flying` ise otomatik `paused` olur; `paused`/`landed`/`crashed` değişmez.
+  Dönüşte `lastTime` sıfırlanır, kullanıcı `P` ile devam eder.
+- Pointer Events kullanılır (`setPointerCapture`); canvas `touch-action: none`'dur. Sürükleme yalnızca canvas üzerinde başlar;
+  overlay kartları `pointer-events: auto` olduğu için kart üzerindeki tıklama kamerayı oynatmaz.
+- Tekerlek dinleyicisi `{ passive: false }` ile eklenir ve `preventDefault` edilir (sayfa kaymaz, tarayıcı yakınlaştırmaz).
+  `deltaMode` satır/sayfa birimlerinden piksele normalize edilir; tek olayda mesafe değişimi en fazla 4 m'dir.
+- Salt dokunmatik cihazda (`(pointer: coarse)` doğru ve `(any-pointer: fine)` yanlışsa) HUD'da "Bu simülatör klavye gerektirir"
+  rozeti çıkar. Uçuş dokunmatik kontrolü yoktur; kamera sürükleme yine çalışır — rozet dürüst ve yeterlidir.
 
 ### HUD öğeleri (DOM, canvas üstü, `pointer-events: none`)
 
-- **Hız** km/h: normal beyaz; <75 km/h kehribar ("yaklaşma için yavaş"), stall bölgesinde kırmızı.
+- **Hız** km/h (tam sayı): normal beyaz; <75 km/h kehribar ("yaklaşma için yavaş"), stall'da kırmızı.
 - **İrtifa:** AGL metre büyük; altında MSL küçük.
-- **Vario:** m/s, işaret oku (▲/▼) ile birlikte — yalnızca renge güvenilmez. Renk: >0 yeşilimsi, <0 kırmızımsı.
-  Gösterilen değer τ ≈ 0.25 s ile yumuşatılmıştır; reset'te sıfırlanır. Termalde kaldığı sürece "TERMAL" etiketi.
-- **Süzülüş oranı (varioAero < −0.1 m/s iken):** `vh / |varioAero|` tam sayı + ":1". Termal hariç gerçek süzülüşü öğretir.
+- **Vario:** m/s, işaret oku (▲/▼) ile — yalnızca renge güvenilmez. Renk: >0 yeşilimsi, <0 kırmızımsı.
+  Gösterilen değer HUD'a özel τ = 0.25 s ile yumuşatılmıştır (fizikteki `varioTotal` ham kalır); reset'te sıfırlanır.
+  `thermalLift > 0.3 m/s` iken "TERMAL" etiketi çıkar.
+- **Süzülüş oranı:** yalnızca `thermalLift < 0.3 m/s` ve `varioAero < −0.1 m/s` iken gösterilir; değer `vh / |varioAero|`,
+  tam sayı + ":1" (99 üstü "99+:1"). Termal hariç gerçek süzülüşü öğretir.
 - **Pusula:** derece + 8 yön harfi (K, KD, D, GD, G, GB, B, KB; `index = floor(((heading+22.5) mod 360)/45)`).
-- **Uyarılar:** stall'da kırmızı "STALL" (yanıp sönme `prefers-reduced-motion` altında kapalı),
-  sınırda "BÖLGE SINIRI" (bölüm 5).
-- **Alt köşe (küçük):** uçuş süresi, yatay mesafe, azami irtifa (MSL).
-- **Overlay'ler (ortada):** iniş (istatistiklerle), çarpma (sebeple), duraklatma, yardım.
-  Yardım metni `hud.ts`'te tek sabittir ve kontrol tablosuyla aynı anda güncellenir.
+- **Uyarılar:** stall'da kırmızı "STALL" (yanıp sönme `prefers-reduced-motion` altında sabit),
+  3600 m üstünde "BÖLGE SINIRI — geri dön".
+- **Alt köşe (küçük):** uçuş süresi (dk:sn), yatay mesafe (km), azami irtifa (MSL).
+- **Overlay katmanları (z-öncelik):** ortadaki sonuç kartı (iniş/çarpma) > duraklatma kartı > sol kenardaki yarı saydam
+  yardım kartı. Sonuç ve duraklatma kartları `pointer-events: auto`; diğer her şey tıklamayı canvas'a geçirir.
+  Sonuç kartı ile duraklatma kartı aynı anda görünmez: duraklatma yalnızca `flying`'den girilir, `landed`/`crashed` sırasında
+  `P` yoksayılır. Sonuç kartı: başlık (Yumuşak iniş / Çarpma + sebep), süre, mesafe, azami irtifa, "R ile tekrar uç".
+- **Yardım kartı:** ilk açılışta açık gelir (kontroller keşfedilebilir); ilk uçuş girdisinde (`W/A/S/D`, oklar, `Q/E`)
+  veya `H` ile kapanır, `H` her zaman açar/kapatır. Oyunu duraklatmaz. İçerik `hud.ts`'te tek sabittir ve kontrol
+  tablosuyla aynı anda güncellenir.
+- Rakamlar `font-variant-numeric: tabular-nums` ile sabit genişlikte yazılır (değer değişince HUD zıplamaz).
+  Biçim: süre `dk:sn`, mesafe bir ondalıklı km, irtifa tam sayı m, vario işaretli tek ondalık (`+2.5`, `−0.8`).
+- Görsel geri bildirim `hud.ts` içinde durum karşılaştırmasıyla yapılır: yalnızca değişen metin/renk DOM'a yazılır.
 - Küçük ekran (<640 px): yazılar küçülür, ikincil satırlar gizlenir. Canvas her zaman tam ekran.
 
 Yaklaşma rehberi yardım metninde yazar: hedef hız 80–90 km/h, sink < 1.5 m/s, kanatlar düz, iniş ovada.
@@ -359,20 +451,28 @@ Yaklaşma rehberi yardım metninde yazar: hedef hız 80–90 km/h, sink < 1.5 m/
 ## 9. Kamera ve performans bütçesi
 
 - **Takip kamera (varsayılan):** planörün arkasında, 3 m üstünde; mesafe tekerlekle 8–25 m.
-  Konum üstel yumuşatma ile izler; yatışta ufuk seviyede kalır (bakış buruna değil yatay ileri yöne).
-  Reset'te anında yerine oturur. **Zemin kırpması:** kamera konumu her karede `terrainAt` zeminine +1.5 m altına inemez.
-- **Serbest yörünge:** planör etrafında küre koordinatında dolanır; yükseklik açısı [−10°, 80°] ile sınırlı,
-  mesafe 5–60 m, aynı zemin kırpması uygulanır. Kütüphane yok, hesap `main.ts` içindedir.
+  Konum üstel yumuşatma ile izler (τ ≈ 0.15 s); yatışta ufuk seviyede kalır (bakış buruna değil yatay ileri yöne).
+  Sürükleyerek verilen bakış ofseti bırakılınca τ ≈ 0.4 s ile sıfıra döner. Reset'te kamera anında yerine oturur
+  (bakış ofseti ve mesafe varsayılan). **Zemin kırpması:** hedef konum (lerp öncesi) ve sonuç konum her karede
+  `terrainAt(x, z).y + 1.5` altına inemez; `terrainAt` ızgara dışını kenara kırptığı için sınırda da güvenlidir.
+- **Serbest yörünge:** `C` ile geçişte küre koordinatları (azimut, yükseklik, mesafe) o anki kamera konumundan
+  hesaplanır — mod geçişinde kamera sıçramaz. Yükseklik açısı [−10°, 80°], mesafe 5–60 m; aynı zemin kırpması uygulanır.
+  Kütüphane yok, hesap `main.ts` içindedir.
+- **Duraklatma ve sonuç durumlarında** kamera fareyle döndürülebilir (fizik donmuş, kamera serbest); overlay kartı
+  üzerindeki sürükleme kamerayı oynatmaz.
 - İnişte/çarpmada kamera son konumu yumuşakça izlemeyi sürdürür; overlay üstte belirir.
+- Pencere boyutu değişince (`resize` ve `ResizeObserver`) kamera oranı ve renderer boyutu güncellenir; DPR kırpması
+  her seferinde yeniden uygulanır.
 
 | Kalem | Hedef |
 |---|---|
 | FPS | 60 (orta seviye laptop) |
 | Arazi üçgeni | ≤ 150k (256×256 = 131k) |
 | Planör + termaller + ağaçlar (varsa) | ≤ 5k üçgen, ağaçlar tek `InstancedMesh` draw-call |
-| Pixel ratio | ≤ 2 (`min(devicePixelRatio, 2)`) |
+| Pixel ratio | ≤ 2 (`min(devicePixelRatio, 2)`), anti-aliasing açık |
 | Gölge haritası / post-processing | Yok (blob gölge var) |
 | Arazi üretim süresi | < 500 ms (65k köşe × 4 oktav; açılışta tek seferlik) |
+| Build yolu | `base: './'` — `dist/` herhangi bir alt dizinden sunulabilir |
 | WebGL bağlamı yoksa | Canvas yerine tek cümlelik açıklama metni (beyaz ekran yok) |
 
 ## 10. Ses (opsiyonel cila — adım 10; atlanırsa MVP yine tamdır)
@@ -387,35 +487,46 @@ Yaklaşma rehberi yardım metninde yazar: hedef hız 80–90 km/h, sink < 1.5 m/
 
 ### Otomatik (Vitest, sadece `flightModel.ts`)
 
-1. **Düz süzülüş dengesi:** başlangıç durumundan, `dt=1/60` ile 600 adım; `input.pitch=0.3` (hedef +6°).
-   Beklenti: varioTotal ∈ [−1.2, −0.4] m/s, hız ∈ [22, 28] m/s, L/D > 25.
-2. **Enerji:** burun aşağı girdide (`input.pitch=−0.5`) 5 s içinde hız > 35 m/s; burun yukarıda hız düşer.
-3. **Stall ve kurtuluş:** v=15 m/s, pitch=+20° koşulunda 1 s içinde `stalled` doğru ve varioAero belirgin negatif;
-   ardından `input.pitch=−0.5` ile α < 15°'ye dönüş ve stall kalkması.
-4. **Yön işareti:** roll=+30° sabitken heading zamanla artar (saat yönü, sağ dönüş); roll=−30°'de azalır.
-5. **Tutum işareti regresyonu:** `input.pitch=+1` → pitchDeg artar; `input.roll=+1` → rollDeg artar.
+1. **Nötr çubuk dengesi (trim):** başlangıç durumundan, `input = {0,0,0}`, `dt=1/60`, 600 adım (10 s).
+   Beklenti: varioTotal ∈ [−1.2, −0.4] m/s, hız ∈ [22, 28] m/s, L/D (= vh/|varioAero|) > 25, `stalled === false`.
+   (Nötrde pitch 0°'ye düşseydi test kırmızı olurdu; trim davranışını kilitler.)
+2. **Enerji:** `input.pitch=−1` ile 4 s içinde hız > 32 m/s; `input.pitch=+1` ile 2 s içinde `stalled === true` ve hız 25'ten düşer (v < 24.5).
+3. **Stall ve kurtuluş:** v=15 m/s'lik durumda `stalled === true`; `input.pitch=+1` ile stall sürer;
+   ardından `input.pitch=−1` ile 8 s içinde `stalled === false`, aoa < 12° ve v > 19.5 m/s.
+   Histerezis ayrıca `nextStalled` üzerinden doğrudan test edilir: `true` iken aoa 13° ve v 19 m/s → hâlâ `true`;
+   aoa 12° ve v 19.5 → `false`; `false` iken aoa 14.9° ve v 20 → `false`.
+4. **Yön işareti:** roll=+30° sabitken heading zamanla artar (saat yönü, sağ dönüş); roll=−30°'de azalır;
+   50° yatışta dönüş hızı ~22°/s ve düz uçuştan daha hızlı batma görülür.
+5. **Tutum işareti regresyonu:** `input.pitch=+1` → 10 adımda pitchDeg artar; `input.roll=+1` → rollDeg artar.
    (Bölüm 7'deki görsel işaretlerle birlikte manuel işaret kontrolünü besler.)
-6. **Termal:** kolon merkezinde `thermalLiftAt` > yarıçap uzaklıktakinin 2 katı; merkez + düşük hızda
-   varioTotal > 0 olabilir; toplam katkı 6 m/s'yi geçmez; AGL < 10 m'de katkı alt zarfla söner.
-7. **Zemin geçişleri:** düz zeminde düşük sink + düz kanat → `landed`; yüksek sink → `crashed` ("Çok sert iniş");
-   yatışlı temas → `crashed` ("Yatışla temas"); eğim > 15° temas → `crashed` ("Eğimli zemine iniş").
-8. **İniş yuvarlanması:** `landed` sonrası hız söner, girdiler konumu değiştirmez, istatistikler artmaz.
-9. **Sınır:** ±3900 m dışında konum kırpılır, durum değişmez.
-10. **Deterministik reset:** rastgele girdi dizisi sonrası reset, `createInitialState(env)` ile bit-bit aynıdır.
-11. **Duraklatma:** `paused` modunda `stepFlight` durumu hiç değiştirmez.
-12. **NaN güvenliği:** v=0, γ=±70° uç koşullarda tüm alanlar sonlu sayı (kırpma bölenleri bu yüzden vardır).
+6. **Termal:** kolon merkezinde `thermalLiftAt` > yarıçap uzaklıktakinin 2 katı; merkezde varioTotal > 0; toplam katkı 6 m/s'yi geçmez;
+   AGL 10 m altında söner; `topAgl` üstünde sıfırdır.
+7. **Zemin geçişleri:** düz zeminde sink 1.0 m/s + düz kanat → `landed`; sink 2.2 → `crashed` + "Sert iniş";
+   sink 3.5 → "Çok sert iniş"; roll 20° → "Yatışla temas"; pitch −12° → "Burunla temas"; eğim 20° → "Eğimli zemine iniş".
+   İki ihlal birlikteyken (örn. yatış + eğim) öncelik tablosuna göre tek sebep döner.
+8. **İniş yuvarlanması:** `landed` sonrası hız söner, girdiler konumu değiştirmez, istatistikler artmaz, pitch/roll sıfıra döner, uçak zemin + 0.6 m'de kalır.
+9. **Sınır:** ±3900 m dışında konum kırpılır; `x = 3900`'de doğuya uçmak konumu değiştirmez, durum bozulmaz.
+10. **Deterministik reset:** tohumlu LCG ile üretilmiş 300 adımlık girdi dizisi sonrası reset, `createInitialState(env)` ile bit-bit aynıdır;
+    aynı girdi dizisi iki ayrı taze durumda aynı sonucu verir.
+11. **Duraklatma:** `paused` modunda `stepFlight` durumu hiç değiştirmez; `togglePause` yalnızca `flying` ↔ `paused` geçirir,
+    `landed`/`crashed` sırasında durumu değiştirmez.
+12. **NaN güvenliği:** v=0, γ=±70°, pitch ±35° uç koşullarında tüm alanlar sonlu sayı (kırpma bölenleri bu yüzden vardır).
 
-Çalışma notları: test ortamı (`env`) düz zemin stub'ıdır (`terrainAt = () => ({y:0, slopeDeg:0})`);
-termal testleri gerçek `THERMALS` listesiyle yapılır. Test süreleri adımla sabitlenir, gerçek zaman kullanılmaz.
+Çalışma notları: test ortamı (`env`) düz zemin stub'ıdır (`terrainAt = () => ({ y: 0, slopeDeg: 0 })`);
+termal testleri gerçek `THERMALS` listesiyle yapılır; eğimli zemin testleri sabit eğim döndüren stub ile.
+Testler `node` ortamında koşar (jsdom gerekmez), süreler adımla sabitlenir, gerçek zaman kullanılmaz.
 
 ### Manuel (tarayıcı kontrol listesi)
 
-- Dev sunucuda açılış; konsol hatasız; WebGL'siz koşulda açıklama metni (varsa) görünür.
+- Dev sunucuda açılış; konsol hatasız; ilk açılışta yardım kartı açık, ilk uçuş tuşunda kapanıyor; `H` aç/kapat yapıyor.
+- **Eller serbest:** hiçbir tuşa basmadan 10 s → hız ~90 km/h civarında kalır, batma ~0.75 m/s; planör dalışa girmiyor.
 - **İşaret kontrolü:** `D` → sağa yatış + sağa dönüş; `S` → burun yukarı; `A`/`W` tersleri. Yüzeyler doğru yönde kıpırdar.
-- Yumuşak iniş ovasında iniş: yuvarlanma + istatistik overlay'i; sert iniş ve yatışlı temas: doğru sebep metni.
+- **Klavye düzeni:** Türkçe F düzeninde de `W/A/S/D` fiziksel konumları aynı işi yapıyor (sistem düzeni değiştirilerek denenir).
+- Yumuşak iniş ovasında iniş: yuvarlanma + istatistik overlay'i; sert iniş, çok sert iniş, yatışlı temas: doğru sebep metni.
 - Spawn termalinde ((0, −700) kuzeyi) yükselme; vario oku/yeşili ve "TERMAL" etiketi; süzülüş oranı termalde gizlenir.
 - Alçak geçişte kamera zemine girmez; blob gölge alçaldıkça büyüyüp koyulaşır.
-- Alt+Tab / sekme değişimi: tuş takılı kalmaz, oyun duraklatılır; dönüşte sıçrama olmaz.
+- Tekerlek sayfayı kaydırmaz; sürükleme bırakılınca bakış merkeze döner; `C` ile kamera modu geçişinde sıçrama olmaz.
+- Alt+Tab / sekme değişimi: tuş takılı kalmaz, oyun duraklatılır; dönüşte sıçrama olmaz; `landed`/`crashed` sırasında `P` bir şey yapmaz.
 - Pencere boyutu değişimi ve mobil görünümde "klavye gerektirir" rozeti (cihaz emülasyonu ile).
 - 2 dakika kesintisiz uçuşta kare düşüşü yok (performans sekmesi kabaca).
 
@@ -423,15 +534,15 @@ termal testleri gerçek `THERMALS` listesiyle yapılır. Test süreleri adımla 
 
 | # | Adım | Süre | Kabul ölçütü |
 |---|---|---|---|
-| 1 | İskelet: Vite+TS(strict), three, `package-lock.json`, tam ekran canvas, `style.css` kabuğu, WebGL yoksa açıklama metni | 15 dk | `npm run dev` boş sahneyi açar; konsol temiz |
-| 2 | `flightModel.ts`: durum, `CONFIG`, bölüm 5 sırasıyla hesaplar, `THERMALS`, `env` arayüzü (stub zemin) | 45 dk | Testler 1–6, 11, 12 geçer |
-| 3 | `world.ts`: yükseklik alanı + `terrainAt`, arazi mesh/köşe renkleri, planör modeli (bölüm 7 işaretleri), termal görselleri, blob gölge, ışık/sis | 60 dk | Arazi ve işaretleri doğru model; termal silindirleri görünür; `terrainAt(0,0)` spawn'ı besler |
-| 4 | `main.ts`: ana döngü (alt adımlar), kamera (zemin kırpmalı), girdi kenar durumları (blur/visibility/repeat), otomatik duraklatma | 35 dk | İşaret kontrolü manuel listede geçer; alçak geçişte kamera zemine girmez |
-| 5 | Zemin/sınır geçişleri: iniş yuvarlanması, çarpma sebepleri, reset | 25 dk | Testler 7–10 geçer; iki overlay de doğru metinlerle çıkar |
-| 6 | `hud.ts`: hız/irtifa/vario/süzülüş/pusula/uyarılar/istatistikler, iniş-çarpma overlay'leri | 40 dk | Termalde vario + etiket; stall'da uyarı; sayılar fizikle tutarlı |
+| 1 | İskelet: Vite+TS(strict, `base: './'`), three + @types/three, `package-lock.json`, tam ekran canvas, `style.css` kabuğu, WebGL yoksa açıklama metni | 15 dk | `npm run dev` boş sahneyi açar; konsol temiz |
+| 2 | `flightModel.ts`: durum, `CONFIG`, arayüz tipleri, bölüm 5 sırasıyla hesaplar (trim, histerezis, `classifyTouchdown`), `THERMALS`, stub zemin | 45 dk | Testler 1–6, 11, 12 geçer |
+| 3 | `world.ts`: yükseklik alanı + `terrainAt` (mesh ile aynı üçgen bölünmesi), arazi mesh/köşe renkleri, planör modeli (bölüm 7 işaretleri), termal görselleri, blob gölge, ışık/sis | 60 dk | Arazi ve işaretleri doğru model; termal silindirleri görünür; `terrainAt(0,0)` spawn'ı besler |
+| 4 | `main.ts`: ana döngü (alt adımlar), kamera (zemin kırpmalı, ofset sönümlü), `event.code` girdisi (blur/visibility/repeat/wheel), otomatik duraklatma | 35 dk | İşaret kontrolü manuel listede geçer; tekerlek sayfayı kaydırmaz; alçak geçişte kamera zemine girmez |
+| 5 | Zemin/sınır geçişleri: iniş yuvarlanması, çarpma sebepleri (öncelik tablosu), reset | 25 dk | Testler 7–10 geçer; tüm sebep metinleri doğru çıkar |
+| 6 | `hud.ts`: hız/irtifa/vario/süzülüş/pusula/uyarılar/istatistikler, sonuç ve duraklatma kartları | 40 dk | Termalde vario + etiket; stall'da uyarı; sayılar fizikle tutarlı |
 | 7 | Testleri tamamla (manuel liste), eksikleri kapat | 20 dk | Bölüm 11 listesi işaretli |
-| 8 | Yardım overlay'i, küçük ekran düzeni, dokunmatik rozet | 15 dk | `H` çalışır; kontroller yardım metniyle birebir aynı |
-| 9 | `README.md` çalıştırma komutlarıyla, `npm run build` doğrulaması | 10 dk | Build çıktısı statik sunucuda açılır |
+| 8 | Yardım kartı (ilk açılışta açık), küçük ekran düzeni, dokunmatik rozet | 15 dk | `H` çalışır; ilk girdide kapanır; kontroller yardım metniyle birebir aynı |
+| 9 | `README.md` çalıştırma komutlarıyla, `npm run build` doğrulaması (dist alt yoldan açılır) | 10 dk | Build çıktısı statik sunucuda açılır |
 | 10 | **Opsiyonel:** ses (bölüm 10), degrade gökyüzü, prosedürel ağaçlar (`InstancedMesh`, ovada/termal merkezinde yok) | 30–60 dk | Atlanabilir; uygulanırsa `M` ve yardım senkron güncellenir |
 
 Toplam MVP (adım 1–9): yaklaşık 4,5 saat. Adım 10 MVP tamlığını etkilemez.
@@ -442,9 +553,13 @@ Her adım bitince: `npm run build` + ilgili testler koşulur; hata varsa adım k
 
 | Risk | Etki | Azaltma |
 |---|---|---|
+| Nötr çubukta planör dalışa girer, eller serbest hızlanır | Kontrol şaşkınlığı | Trim açısı (+6°) nötr pitch hedefidir; test 1 beklentisi ve manuel "eller serbest" maddesi davranışı kilitler |
+| Türkçe Q/F veya AZERTY klavyede harf eşlemesi kayar | Kontrol kaybı | `event.code` ile fiziksel tuş eşlemesi; `event.key` kullanılmaz; manuel klavye düzeni maddesi |
+| Stall bayrağı eşikte her karede açılıp kapanır | Titrek uyarı, dengesiz tutum | Histerezis (giriş 15°/17.8, çıkış 12°/19.5) + saf `nextStalled` fonksiyonu test 3'te doğrudan sınanır |
+| Tekerlek sayfayı kaydırır / tarayıcı yakınlaştırır | Kontrol dışı sayfa hareketi | `wheel` dinleyicisi `{ passive: false }` + `preventDefault`, deltaMode normalizasyonu |
 | Pitch yönü ("çek = yukarı") karıştırır | Öğrenme sürtünmesi | Tek sabit ile çevrilir; yardım metni yönü açık yazar; ilk testte karar |
 | Fizik sabitleri "uçak gibi değil" hissettirir | Eğlence kaybı | Bölüm 11 test 1–3 sayısal hedef verir; sabitler `CONFIG` tablosundan tek yerden ayarlanır |
-| Mesh üçgeni ile çarpışma ızgarası küçük uyumsuzluk | Planör zeminde yüzer/gömülür görünür | Aynı yükseklik alanı + çift doğrusal örnekleme; 0.6 m pay; alt adım |
+| Görsel zemin ile çarpışma zemini farklı çıkar | Planör zeminde yüzer/gömülür görünür | Ortak ızgara + aynı üçgen bölünmesiyle barycentric örnekleme (tek yardımcı işlev); 0.6 m iniş takımı payı; alt adım |
 | Arazi 256 segment yavaş açılır / FPS düşer | Kötü ilk izlenim | Bütçe bölüm 9; gerekirse 192 segmente düş (test/manuel rotaları etkilenmez) |
 | Stall ya çok affedici ya çok sert | İniş/termal kaderi | Test 3 aralığı sayısal; katsayılar tek satırdan ayarlanır |
 | Termal, planörü zemine yakın asılı tutar | İniş imkânsızlaşır | Alt zarf: AGL < 10 m'de katkı söner (test 6) |
@@ -475,6 +590,7 @@ Bu maddeler MVP'ye alınmaz; her biri ayrı plan adımıyla eklenir.
 - Her fizik değişikliği ilgili birim testiyle birlikte gelir; test kırmadan fizik sabiti değiştirilmez.
 - `node_modules/`, `dist/` git'e girmez (`.gitignore`); `package-lock.json` commit edilir.
 - Harici asset/font/ses dosyası eklenmez; sistem fontu kullanılır.
+- Kod tanımlayıcıları İngilizce, kullanıcıya görünen tüm metinler (HUD, overlay, hata açıklaması) Türkçe ve `hud.ts`/`main.ts` içinde tek yerde tutulur.
 - Tohum (seed) ve termal konumları davranışsal konumları etkiler — değiştirilince manuel rota
   notları (spawn termali vb.) birlikte güncellenir.
 - Plan değişikliği gerekirse bu dosya güncellenir; kod ile plan çelişirse önce plan güncellenip sonra kod yazılır.
