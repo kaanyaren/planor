@@ -1,6 +1,6 @@
 # Planör Simülatörü — Ürün Gereksinim Dokümanı (PRD)
 
-- **Durum:** Onaylandı
+- **Durum:** Onaylandı (rev. 2)
 - **Tarih:** 2026-12-14
 - **Repo:** `kaanyaren/planor` (private)
 - **Teknik plan:** [PLAN.md](PLAN.md) — denklemler, sabitler, dosya mimarisi ve adım sırası oradadır.
@@ -21,7 +21,7 @@ Kurulum yok, hesap yok, indirme yok. Sayfa açılır, yardım kartı görünür,
 
 - Uçuş simülatörleri genelde ağırdır (büyük indirmeler, kurulum, hesap). Süzülüşün sakin, motorsuz
   hissini tarayıcıda anında sunan hafif bir deneyim yoktur.
-- Planör `/ termal` kavramı merak uyandırır ancak öğrenme eşiği yüksektir. Oyunlaştırılmış,
+- Planör ve termal kavramı merak uyandırır ancak öğrenme eşiği yüksektir. Oyunlaştırılmış,
   geri bildirimli (vario, süzülüş oranı, STALL uyarısı) güvenli bir alıştırma alanı değerlidir.
 
 ## 3. Hedefler ve başarı ölçütleri
@@ -34,7 +34,7 @@ Uygulama telemetri göndermez; başarı ölçütleri **5 kişilik kullanıcı de
 | G2 | Eller serbest rahatlık | Çubuk bırakıldığında planörün dalışa girmediğini denek fark eder ("kendi kendine uçuyor") |
 | G3 | Termal keşfi | Denek, spawn'ın kuzeyindeki ilk termali 60 saniye içinde bulur ve en az +100 m yükselir |
 | G4 | İniş öğrenilebilirliği | İkinci denemede denek yumuşak iniş yapar veya sert iniş sebebini doğru söyler |
-| G5 | Performans | Orta seviye laptop’ta 2 dakika kesintisiz uçuşta gözle görülür takılma yok |
+| G5 | Performans | Orta seviye laptop’ta 2 dakika kesintisiz uçuş; Chrome FPS metresinde ortalama ≥55 FPS ve gözle görülür takılma yok |
 
 ## 4. Hedef kullanıcılar
 
@@ -68,12 +68,12 @@ Ortak gereksinim: masaüstü klavye (dokunmatik uçuş kontrolü MVP dışı). M
 
 | ID | Gereksinim | Öncelik | Kabul ölçütü |
 |---|---|---|---|
-| FR-F1 | Pitch/roll/yaw girdisi negatif olmayan gecikmeyle tutuma yansır | M | PLAN.md test 4, 5 ve manuel işaret kontrolü |
+| FR-F1 | Pitch/roll/yaw girdisi doğru işaretle ve gözle görülür gecikme olmadan tutuma yansır | M | PLAN.md test 4, 5 ve manuel işaret kontrolü |
 | FR-F2 | Nötr çubukta trim süzülüşü (±2 m/s hız bandı, ~0,75 m/s batma) | M | PLAN.md test 1 (10 s, 600 adım) |
 | FR-F3 | Burun aşağı hızlandırır, yukarı yavaşlatır; aşırı çekişte stall olur | M | Test 2, 3 |
 | FR-F4 | Stall’dan kurtuluş çubuğu itmekle olur; histerezis titremeyi önler | M | Test 3 |
 | FR-F5 | Yatış dönüş üretir ve dönüş batmayı artırır | M | Test 4 |
-| FR-F6 | Temaşta tek doğru sonuç: yumuşak iniş veya öncelikli tek çarpma sebebi | M | Test 7 + PLAN.md zemin tablosu |
+| FR-F6 | Temasta tek doğru sonuç: yumuşak iniş veya öncelikli tek çarpma sebebi | M | Test 7 + PLAN.md zemin tablosu |
 | FR-F7 | İniş sonrası kısa yuvarlanma ve donmuş istatistikler | M | Test 8 |
 | FR-F8 | Motor, yakıt ve akrobasi yoktur | M | Kapsam dışı (bölüm 9) |
 
@@ -82,7 +82,7 @@ Ortak gereksinim: masaüstü klavye (dokunmatik uçuş kontrolü MVP dışı). M
 | ID | Gereksinim | Öncelik | Kabul ölçütü |
 |---|---|---|---|
 | FR-E1 | 8×8 km prosedürel vadi, merkezde düz iniş ovası | M | Gözle; `terrainAt(0,0)` spawn'ı besler |
-| FR-E2 | 6 termal kolonu; spawn'ın kuzeyinde öğretici ilk termal | M | Test 6; manuel spawn termali maddesi |
+| FR-E2 | 6 termal kolonu; spawn'ın kuzeyinde öğretici ilk termal; termal görseli spawn'dan (700 m) sis içinde seçilebilir | M | Test 6; manuel spawn termali maddesi; görsel dil önerilerinde görünürlük |
 | FR-E3 | Dünya sınırı 3900 m; aşılırsa uyarı ve kayan kırpma | M | Test 9 |
 | FR-E4 | Görünen zemin ile çarpışma zemini aynı yüzeydir | M | Ortak üçgen bölünmesi (PLAN.md bölüm 6) |
 | FR-E5 | Blob gölge ile iniş derinlik algısı | M | Alçak geçişte büyüyen/koyulaşan leke |
@@ -92,13 +92,15 @@ Ortak gereksinim: masaüstü klavye (dokunmatik uçuş kontrolü MVP dışı). M
 
 | ID | Gereksinim | Öncelik | Kabul ölçütü |
 |---|---|---|---|
-| FR-H1 | Hız (km/h), AGL + MSL irtifa, vario (ok + renk), pusula | M | PLAN.md bölüm 8 biçimleri |
+| FR-H1 | Hız (km/h), AGL + MSL irtifa, vario (ok + renk), pusula; Türkçe sayı biçimi (ondalık virgül, binlik nokta, süre `dk:sn`, 60 dk üstü `sa:dk:sn`) | M | PLAN.md bölüm 8 biçimleri |
 | FR-H2 | Süzülüş oranı termal dışında doğru gösterilir | M | Nötr süzülüşte ~33:1 bandı |
 | FR-H3 | STALL ve BÖLGE SINIRI uyarıları | M | Stall'da kırmızı; 3600 m üstünde uyarı |
 | FR-H4 | İniş/çarpma kartı: sebep + süre/mesafe/azami irtifa | M | Tüm sebep metinleri (PLAN.md tablosu) |
 | FR-H5 | Yardım kartı ilk açılışta açık; ilk uçuş girdisinde veya `H` ile kapanır | M | Manuel liste |
 | FR-H6 | Yaklaşma rehberi yardım metninde (hız, sink, kanat düz) | M | Yardım içeriği |
-| FR-H7 | Rüzgâr ve vario sesi, `M` ile sessiz | C | Adım 10; uygulanmazsa `M` yardımda da yoktur |
+| FR-H7 | Duraklatma kartı (`P` ve otomatik duraklatmada) | M | Manuel Alt+Tab maddesi |
+| FR-H8 | HUD yerleşimi: göstergeler kenarlara, merkez (ufuk ve planör) boş; paneller gökyüzü/zemin üzerinde yarı saydam zeminle ≥4,5:1 kontrast | M | Seçilen görsel dilde ve HUD adımında görsel denetim |
+| FR-H9 | Rüzgâr ve vario sesi, `M` ile sessiz | C | Adım 10; uygulanmazsa `M` yardımda da yoktur |
 
 ### Kamera ve oturum
 
@@ -107,9 +109,10 @@ Ortak gereksinim: masaüstü klavye (dokunmatik uçuş kontrolü MVP dışı). M
 | FR-C1 | Takip kamera ufku düz tutar; sürükleme geçici ofset, tekerlek mesafe | M | Manuel liste |
 | FR-C2 | Serbest yörünge (`C`) sıçramadan geçer | M | Manuel liste |
 | FR-C3 | Kamera hiçbir durumda zemine girmez | M | Alçak geçiş maddesi |
+| FR-C4 | Kamera modu göstergesi: geçişte kısa süreli etiket, HUD'da güncel mod | M | Manuel `C` maddesi |
 | FR-S1 | `R` her modda deterministik başlangıca döner | M | Test 10 |
 | FR-S2 | `P` yalnızca uçuş↔duraklatma; sekme gizlenince otomatik duraklatma | M | Test 11; manuel Alt+Tab maddesi |
-| FR-S3 | Tuş düzeni (Q/F, AZERTY) physical tuş konumuyla çalışır (`event.code`) | M | Manuel klavye düzeni maddesi |
+| FR-S3 | Tuş düzeni (Q/F, AZERTY) fiziksel tuş konumuyla çalışır (`event.code`) | M | Manuel klavye düzeni maddesi |
 | FR-S4 | Dokunmatik cihazda "klavye gerektirir" rozeti | M | Cihaz emülasyonu maddesi |
 | FR-S5 | WebGL yoksa beyaz ekran yerine açıklama metni | M | Adım 1 kabul ölçütü |
 
@@ -117,9 +120,11 @@ Ortak gereksinim: masaüstü klavye (dokunmatik uçuş kontrolü MVP dışı). M
 
 - **Performans:** 60 FPS hedefi; arazi ≤ 150k üçgen; pixel-ratio ≤ 2; post-processing ve gölge haritası yok.
 - **Tarayıcı:** güncel evergreen tarayıcıların son iki ana sürümü; ES modülleri + WebGL şart.
-- **Gizlilik/ağ:** sunucu yok, telemetri yok, harici font/asset istegî yok; uygulama çevrimdışı çalışır.
+- **Gizlilik/ağ:** sunucu yok, telemetri yok, harici font/asset isteği yok; uygulama yalnızca kendi statik
+  dosyalarını ister, oyun sırasında ağ isteği yapmaz.
 - **Erişilebilirlik:** vario oku renkle birlikte; `prefers-reduced-motion` altında yanıp sönme kapalı;
-  `tabular-nums` ile rakamlar zıplamaz; metin dili Türkçe.
+  `tabular-nums` ile rakamlar zıplamaz; metin dili Türkçe. Kamera sürükleme opsiyoneldir (çekirdek oyun
+  sürükleme gerektirmez); HUD metni DOM'dadır, canvas `aria-label` ve metin açıklamasıyla tanımlanır.
 - **Dağıtım:** `vite build` statik çıktısı her alt yoldan açılır (`base: './'`).
 
 ## 8. Temel ürün kararları
@@ -131,6 +136,7 @@ Ortak gereksinim: masaüstü klavye (dokunmatik uçuş kontrolü MVP dışı). M
 | İlk termal | Spawn'ın 700 m kuzeyi, en güçlülerden (3,2 m/s) | Keşif 60 saniye içinde olmalı (G3) |
 | Ses | MVP dışı, adım 10'da opsiyonel cila | Görsel geri bildirim yeterli; ses MVP'yi geciktirmez |
 | Gölge | Gölge haritası yok; blob gölge var | Performans + iniş algısı dengesi |
+| Görsel dil | Kullanıcı seçimi sonrası bu tabloya yazılır (öneriler: `design-proposals/index.html`) | HUD adımına (PLAN.md adım 6) girmeden önce seçilir; palet/tipografi tokenları `style.css` değişkenlerine dökülür |
 
 ## 9. Kapsam
 
@@ -142,13 +148,14 @@ rüzgâr ve yamaç kaldırma, akrobasi/spin, dokunmatik uçuş kontrolü, hesapl
 
 ## 10. Sürüm kapısı (MVP "bitti" demeden önce)
 
+0. Görsel dil seçilmiş ve yukarıdaki tabloda kayıtlı; HUD işi (PLAN.md adım 6) bu seçimden önce başlamaz.
 1. PLAN.md bölüm 11'deki 12 otomatik testin tamamı yeşil.
 2. Manuel kontrol listesinin tüm maddeleri işaretli (işaretler, eller serbest, klavye düzeni, alçak geçiş, `C`/`P`/`R`).
 3. `npm run build` + `npm run preview` duman testi (1 dk kesintisiz uçuş, konsol hatasız).
 4. Adım 10 (ses/gökyüzü/ağaç) uygulanmışsa `M` tuşu ve yardım metni senkron güncellenmiş.
 5. `README.md`'deki komutlar gerçek durumla birebir aynı.
 
-Ölçek kapısı: yukarıdaki beş madde sağlanırsa kullanıcı denemesi (bölüm 3) yapılır; G1–G5 ölçümlerine göre
+Kullanıcı denemesi kapısı: yukarıdaki maddeler sağlanırsa kullanıcı denemesi (bölüm 3) yapılır; G1–G5 ölçümlerine göre
 `INVERT_PITCH`, termal güçleri ve iniş eşikleri PLAN.md `CONFIG` tablosundan ayarlanır — kod yapısı değişmez.
 
 ## 11. Riskler ve varsayımlar

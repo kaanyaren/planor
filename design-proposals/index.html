@@ -1,0 +1,361 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Planör Simülatörü — Görsel Dil Önerileri</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    background: #0b1220; color: #e2e8f0; min-height: 100vh; padding: 20px 16px 40px;
+  }
+  .wrap { max-width: 1280px; margin: 0 auto; }
+  header.top { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; margin-bottom: 14px; }
+  header.top h1 { font-size: 20px; margin: 0; letter-spacing: .01em; }
+  header.top p { margin: 0; color: #94a3b8; font-size: 13px; width: 100%; }
+  .picker { display: flex; gap: 8px; flex-wrap: wrap; margin-left: auto; }
+  .picker button {
+    font: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
+    padding: 9px 14px; border-radius: 999px; border: 1px solid #334155;
+    background: #16213a; color: #cbd5e1;
+  }
+  .picker button:hover { border-color: #64748b; }
+  .picker button[aria-pressed="true"] { background: #e2e8f0; color: #0b1220; border-color: #e2e8f0; }
+  .picker button:focus-visible { outline: 3px solid #38bdf8; outline-offset: 2px; }
+  kbd {
+    font: 11px ui-monospace, Menlo, monospace; background: #1e293b; border: 1px solid #475569;
+    border-bottom-width: 2px; border-radius: 4px; padding: 1px 5px; color: #e2e8f0;
+  }
+
+  /* ============ STAGE ============ */
+  .stage {
+    position: relative; aspect-ratio: 16 / 9; width: 100%; overflow: hidden;
+    border-radius: 10px; border: 1px solid #334155; container-type: inline-size;
+    background: #000;
+  }
+  .scene { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  .sky1 { stop-color: var(--sky1); } .sky2 { stop-color: var(--sky2); } .sky3 { stop-color: var(--sky3); }
+  .mnt-back { fill: var(--mnt1); } .mnt-front { fill: var(--mnt2); } .ground { fill: var(--ground); }
+  .meadow { fill: var(--meadow); } .glider-body { fill: var(--glider); stroke: rgba(0,0,0,.25); stroke-width: 1.5; }
+  .cloud { fill: #ffffff; opacity: var(--cloud-op); }
+  .sun { fill: var(--sun); opacity: .9; }
+  .thermal-col { fill: var(--thermal); opacity: .5; }
+  .blob { fill: rgba(0,0,0,.35); }
+
+  /* ortak HUD parçaları */
+  .panel {
+    position: absolute; background: var(--panel); color: var(--ink);
+    border: 1px solid var(--line); border-radius: var(--radius);
+    padding: 1.1cqw 1.5cqw; backdrop-filter: blur(5px); -webkit-backdrop-filter: blur(5px);
+    font-family: var(--font-ui);
+  }
+  .lab { display: block; font-size: 1.05cqw; letter-spacing: .14em; color: var(--muted); font-weight: 700; text-transform: uppercase; }
+  .val { font-family: var(--font-num); font-variant-numeric: tabular-nums; font-weight: 700; line-height: 1.1; }
+  .unit { font-size: .55em; color: var(--muted); font-weight: 600; margin-left: .35em; }
+  .sub { display: block; font-family: var(--font-num); font-variant-numeric: tabular-nums; color: var(--muted); }
+
+  .hud-compass {
+    position: absolute; top: 2.2%; left: 50%; transform: translateX(-50%);
+    display: flex; gap: 1.4cqw; align-items: center;
+    background: var(--panel); color: var(--ink); border: 1px solid var(--line);
+    border-radius: var(--radius); padding: .8cqw 1.8cqw; font-family: var(--font-num);
+    font-variant-numeric: tabular-nums; font-size: 1.25cqw; white-space: nowrap;
+  }
+  .hud-compass .now { color: var(--accent); font-weight: 800; }
+  .hud-cam {
+    position: absolute; top: 2.2%; right: 2%; background: var(--panel); color: var(--muted);
+    border: 1px solid var(--line); border-radius: var(--radius); padding: .6cqw 1cqw;
+    font-size: 1.05cqw; letter-spacing: .1em; text-transform: uppercase; font-weight: 700;
+  }
+  .hud-help {
+    position: absolute; max-width: 34cqw; background: var(--panel); color: var(--ink);
+    border: 1px solid var(--line); border-radius: var(--radius); padding: 1.1cqw 1.4cqw;
+    font-size: 1.15cqw; line-height: 1.55;
+  }
+  .hud-help b { color: var(--accent); }
+  .hud-help .guide { color: var(--muted); font-size: .92em; margin-top: .4em; display: block; }
+  .hud-stats {
+    position: absolute; background: var(--panel); color: var(--muted); border: 1px solid var(--line);
+    border-radius: var(--radius); padding: .7cqw 1.2cqw; font-family: var(--font-num);
+    font-variant-numeric: tabular-nums; font-size: 1.1cqw; white-space: nowrap;
+  }
+  .hud-stats b { color: var(--ink); font-weight: 700; }
+  .chip-thermal {
+    display: inline-block; margin-top: .5cqw; padding: .3cqw .9cqw; border-radius: 999px;
+    background: var(--good); color: #fff; font-weight: 800; letter-spacing: .12em; font-size: 1cqw;
+  }
+  .ladder { position: absolute; left: 50%; top: 50%; width: 44cqw; height: 0; transform: translate(-50%,-50%); pointer-events: none; }
+  .ladder::before, .ladder::after {
+    content: ""; position: absolute; top: 0; width: 42%; border-top: 2px solid var(--line2);
+  }
+  .ladder::before { left: 0; } .ladder::after { right: 0; }
+  .ladder i {
+    position: absolute; left: 50%; top: -0.9cqw; width: 1.8cqw; height: 1.8cqw;
+    border: 2px solid var(--accent); border-radius: 50%; transform: translateX(-50%);
+  }
+
+  /* ---- Tema A: Aviyonik koyu cam ---- */
+  .stage[data-theme="aviyonik"] {
+    --sky1:#07263a; --sky2:#0e5066; --sky3:#8fd0c2;
+    --mnt1:#0d3247; --mnt2:#17594f; --ground:#2c7a55; --meadow:#b7c977;
+    --sun:#fef3c7; --thermal:#67e8f9; --cloud-op:.85;
+    --panel:rgba(3,22,29,.78); --ink:#eafff8; --muted:#8fd8ca; --line:rgba(45,212,191,.45); --line2:rgba(230,255,248,.55);
+    --accent:#2dd4bf; --good:#22c55e; --radius:.4cqw;
+    --font-num:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+    --font-ui:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+    --glider:#f8fafc;
+  }
+  .stage[data-theme="aviyonik"] .hud-speed { left: 3%; top: 30%; }
+  .stage[data-theme="aviyonik"] .hud-alt { right: 3%; top: 30%; text-align: right; }
+  .stage[data-theme="aviyonik"] .hud-vario { left: 50%; bottom: 4%; transform: translateX(-50%); text-align: center; }
+  .stage[data-theme="aviyonik"] .hud-help { left: 3%; bottom: 4%; }
+  .stage[data-theme="aviyonik"] .hud-stats { right: 3%; bottom: 4%; }
+
+  /* ---- Tema B: Açık gökyüzü minimal ---- */
+  .stage[data-theme="acik"] {
+    --sky1:#38bdf8; --sky2:#bae6fd; --sky3:#fef9c3;
+    --mnt1:#7fb3c8; --mnt2:#5d9977; --ground:#7cc47f; --meadow:#e7e3a1;
+    --sun:#fff7cc; --thermal:#ffffff; --cloud-op:.95;
+    --panel:rgba(255,255,255,.85); --ink:#0f2d44; --muted:#4c7291; --line:rgba(2,132,199,.25); --line2:rgba(255,255,255,.75);
+    --accent:#0284c7; --good:#059669; --radius:1.8cqw;
+    --font-num:system-ui,-apple-system,"Segoe UI",sans-serif;
+    --font-ui:system-ui,-apple-system,"Segoe UI",sans-serif;
+    --glider:#ffffff;
+  }
+  .stage[data-theme="acik"] .hud-speed { left: 3%; bottom: 4%; border-radius: 999px; }
+  .stage[data-theme="acik"] .hud-alt { left: 50%; bottom: 4%; transform: translateX(-50%); border-radius: 999px; text-align:center; }
+  .stage[data-theme="acik"] .hud-vario { right: 3%; bottom: 4%; border-radius: 999px; text-align:center; }
+  .stage[data-theme="acik"] .hud-help { left: 3%; top: 12%; box-shadow: 0 8px 24px rgba(15,45,68,.15); }
+  .stage[data-theme="acik"] .hud-stats { right: 3%; top: 12%; border-radius: 999px; }
+  .stage[data-theme="acik"] .hud-cam { border-radius: 999px; }
+
+  /* ---- Tema C: Spor yüksek kontrast ---- */
+  .stage[data-theme="spor"] {
+    --sky1:#111827; --sky2:#334155; --sky3:#fb923c;
+    --mnt1:#0b1220; --mnt2:#14532d; --ground:#166534; --meadow:#d9f99d;
+    --sun:#fff7ed; --thermal:#fdba74; --cloud-op:.75;
+    --panel:rgba(8,8,10,.9); --ink:#ffffff; --muted:#a8b3c2; --line:#ff6b1a; --line2:rgba(255,255,255,.6);
+    --accent:#ff6b1a; --good:#a3e635; --radius:.2cqw;
+    --font-num:system-ui,-apple-system,"Segoe UI",sans-serif;
+    --font-ui:system-ui,-apple-system,"Segoe UI",sans-serif;
+    --glider:#f97316;
+  }
+  .stage[data-theme="spor"] .panel { border: none; border-left: .45cqw solid var(--line); clip-path: polygon(0 0, 100% 0, 97% 100%, 0 100%); }
+  .stage[data-theme="spor"] .val { font-weight: 900; font-style: italic; letter-spacing: -.01em; }
+  .stage[data-theme="spor"] .lab { color: var(--accent); }
+  .stage[data-theme="spor"] .hud-speed { left: 2%; top: 22%; }
+  .stage[data-theme="spor"] .hud-alt { right: 2%; top: 22%; text-align: right; border-left: none; border-right: .45cqw solid var(--line); clip-path: polygon(3% 0, 100% 0, 100% 100%, 0 100%); }
+  .stage[data-theme="spor"] .hud-vario { right: 2%; bottom: 5%; text-align: right; border-left: none; border-right: .45cqw solid var(--good); clip-path: polygon(3% 0, 100% 0, 100% 100%, 0 100%); }
+  .stage[data-theme="spor"] .hud-vario .val { color: var(--good); }
+  .stage[data-theme="spor"] .hud-help { left: 2%; bottom: 5%; max-width: 30cqw; }
+  .stage[data-theme="spor"] .hud-stats { left: 2%; top: 12%; }
+  .stage[data-theme="spor"] .hud-compass { border: none; border-bottom: .35cqw solid var(--accent); font-weight: 800; }
+
+  .val.big { font-size: 3.1cqw; }
+  .sub { font-size: 1.15cqw; margin-top: .3cqw; }
+  .stage[data-theme="acik"] .val.big { font-size: 2.7cqw; }
+  .stage[data-theme="spor"] .val.big { font-size: 3.6cqw; }
+
+  /* ---- Notlar ---- */
+  .notes {
+    margin-top: 16px; background: #111c30; border: 1px solid #263650; border-radius: 12px;
+    padding: 18px 20px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px 32px;
+  }
+  .notes h2 { margin: 0 0 2px; font-size: 18px; grid-column: 1 / -1; }
+  .notes .tag { color: #7dd3fc; grid-column: 1 / -1; margin: 0 0 8px; font-size: 13px; }
+  .notes h3 { margin: 10px 0 4px; font-size: 12px; letter-spacing: .12em; text-transform: uppercase; color: #7d8aa3; }
+  .notes ul { margin: 0; padding-left: 18px; font-size: 13.5px; line-height: 1.55; color: #cbd5e1; }
+  .swatches { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 6px; }
+  .sw { display: flex; flex-direction: column; gap: 4px; font-size: 11px; color: #94a3b8; font-family: ui-monospace, Menlo, monospace; }
+  .sw i { width: 44px; height: 26px; border-radius: 6px; border: 1px solid rgba(255,255,255,.2); display: block; }
+  footer.note { margin-top: 14px; color: #7d8aa3; font-size: 12.5px; line-height: 1.6; }
+  @media (max-width: 760px) { .notes { grid-template-columns: 1fr; } }
+  @media (prefers-reduced-motion: reduce) {
+    .chip-thermal { animation: none !important; }
+    * { transition: none !important; }
+  }
+  .chip-thermal { animation: pulse 1.6s ease-in-out infinite; }
+  @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: .55; } }
+</style>
+</head>
+<body data-active="aviyonik">
+<div class="wrap">
+  <header class="top">
+    <h1>Planör Simülatörü — Görsel Dil Seçimi</h1>
+    <div class="picker" role="group" aria-label="Görsel dil seçimi">
+      <button type="button" data-set="aviyonik" aria-pressed="true">A · Aviyonik</button>
+      <button type="button" data-set="acik" aria-pressed="false">B · Açık Gökyüzü</button>
+      <button type="button" data-set="spor" aria-pressed="false">C · Spor Kontrast</button>
+    </div>
+    <p>Üç öneri de aynı HUD içeriğini gösterir (hız, irtifa, vario, pusula, istatistik, yardım). Klavyede <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> ile de geçiş yapılır. Bu sayfa bir makettir; sayılar örnek uçuş durumunu yansıtır.</p>
+  </header>
+
+  <section class="stage" id="stage" data-theme="aviyonik"
+           role="img" aria-label="Uçuş görünümü maketi: ortada planör, arka planda vadide termal kolonu, çevresinde uçuş göstergeleri">
+    <svg class="scene" viewBox="0 0 1280 720" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+      <defs>
+        <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+          <stop class="sky1" offset="0"/><stop class="sky2" offset=".55"/><stop class="sky3" offset="1"/>
+        </linearGradient>
+      </defs>
+      <rect width="1280" height="720" fill="url(#sky)"/>
+      <circle class="sun" cx="1060" cy="120" r="42"/>
+      <g class="cloud">
+        <ellipse cx="250" cy="110" rx="110" ry="26"/><ellipse cx="320" cy="92" rx="70" ry="20"/>
+        <ellipse cx="880" cy="76" rx="90" ry="20"/>
+      </g>
+      <!-- termal kolonu -->
+      <g>
+        <ellipse class="thermal-col" cx="880" cy="560" rx="86" ry="26"/>
+        <ellipse class="thermal-col" cx="880" cy="470" rx="78" ry="24"/>
+        <ellipse class="thermal-col" cx="880" cy="380" rx="70" ry="22"/>
+        <ellipse class="thermal-col" cx="880" cy="295" rx="62" ry="20"/>
+        <g class="cloud">
+          <ellipse cx="880" cy="215" rx="95" ry="26"/><ellipse cx="828" cy="198" rx="55" ry="18"/><ellipse cx="938" cy="200" rx="48" ry="16"/>
+        </g>
+      </g>
+      <polygon class="mnt-back" points="0,470 180,350 360,440 540,320 720,430 920,330 1100,420 1280,340 1280,720 0,720"/>
+      <polygon class="mnt-front" points="0,580 220,470 430,560 640,450 850,560 1060,470 1280,560 1280,720 0,720"/>
+      <path class="ground" d="M0,720 L0,640 Q640,590 1280,640 L1280,720 Z"/>
+      <ellipse class="meadow" cx="640" cy="662" rx="150" ry="16"/>
+      <ellipse class="blob" cx="640" cy="560" rx="120" ry="16"/>
+      <!-- planör (burun yukarı bakış, önden) -->
+      <g transform="translate(640,360)">
+        <path class="glider-body" d="M0,-52 C14,-30 16,-6 12,26 L8,58 L-8,58 L-12,26 C-16,-6 -14,-30 0,-52 Z"/>
+        <path class="glider-body" d="M-210,-6 L-14,16 L-12,30 L-196,22 Z"/>
+        <path class="glider-body" d="M210,-6 L14,16 L12,30 L196,22 Z"/>
+        <path class="glider-body" d="M0,40 L26,86 L8,86 L0,66 L-8,86 L-26,86 Z" transform="translate(0,4)"/>
+      </g>
+    </svg>
+
+    <div class="ladder" aria-hidden="true"><i></i></div>
+
+    <div class="hud-compass" aria-hidden="true">
+      <span>G</span><span>KD</span><span>D</span><span class="now">000° K</span><span>B</span><span>KB</span><span>K</span>
+    </div>
+    <div class="hud-cam" aria-hidden="true">Kamera · Takip</div>
+
+    <div class="panel hud-speed">
+      <span class="lab">Hız</span>
+      <span class="val big"><span class="js-speed">91</span><span class="unit">km/h</span></span>
+    </div>
+
+    <div class="panel hud-alt">
+      <span class="lab">İrtifa (AGL)</span>
+      <span class="val big"><span class="js-agl">1.200</span><span class="unit">m</span></span>
+      <span class="sub">MSL <span class="js-msl">1.342</span> m</span>
+    </div>
+
+    <div class="panel hud-vario">
+      <span class="lab">Vario</span>
+      <span class="val big" style="color:var(--good)"><span class="js-vario-arrow">▲</span> <span class="js-vario">+2,5</span><span class="unit">m/s</span></span>
+      <span class="chip-thermal">TERMAL</span>
+    </div>
+
+    <div class="hud-help">
+      <b>Yardım</b> — <span><b>W/S</b> burun · <b>A/D</b> yatış · <b>Q/E</b> dümen · <b>R</b> sıfırla · <b>P</b> duraklat · <b>C</b> kamera · <b>H</b> yardım</span>
+      <span class="guide">Yaklaşma: 80–90 km/h, sink &lt; 1,5 m/s, kanatlar düz, iniş ovada.</span>
+    </div>
+
+    <div class="hud-stats" aria-hidden="true">
+      Süre <b>04:12</b> · Mesafe <b>3,8 km</b> · Azami <b>1.480 m</b>
+    </div>
+  </section>
+
+  <section class="notes" id="notes" aria-live="polite"></section>
+
+  <footer class="note">
+    Seçiminiz PRD.md karar tablosuna yazılacak ve HUD işi (PLAN.md adım 6) bu görsel dile göre token'lara dökülecek.
+    Fontlar bu makette sistem fontlarıyla temsil edilir; uygulama harici font indirmez (PRD.md bölüm 7).
+    Renkler tasarım sistemi aramasından (turkuaz/teal + turuncu aksan) türetilmiş, kontrastı HUD panellerinde ≥4,5:1 olacak şekilde koyulaştırılmıştır.
+  </footer>
+</div>
+
+<script>
+  var NOTES = {
+    aviyonik: {
+      name: "A · Aviyonik Kokpit",
+      tag: "Koyu cam, turkuaz fosfor, tek aralıklı rakamlar. Gerçek kokpit hissi; profesyonel ve teknik.",
+      palette: [["#07263a","Gökyüzü üst"],["#0e5066","Ufuk"],["#2dd4bf","Aksan"],["#22c55e","Termal"],["#f8fafc","Planör"]],
+      font: "ui-monospace / SF Mono / Consolas (sistem eşleniği) — JetBrains Mono ruhu, indirme yok",
+      pros: ["En yüksek okunabilirlik: koyu panel + açık metin her zeminde kontrastlı", "Rakamlar titremez (tabular mono)", "Havacılık meraklısı personasına en yakın his"],
+      cons: ["Yeni başlayan için biraz 'teknik alet' görünebilir", "Açık gökyüzü sahnesinde koyu paneller ilk dikkat çeker"],
+      best: "Havacılık meraklısı + öğrenci. Ciddi, güvenilir, 'gerçek alet' duygusu isteyenlere."
+    },
+    acik: {
+      name: "B · Açık Gökyüzü",
+      tag: "Beyaz yarı saydam hap paneller, açık mavi gökyüzü, yumuşak köşeler. Dostane ve sakin.",
+      palette: [["#38bdf8","Gökyüzü"],["#bae6fd","Ufuk"],["#0284c7","Aksan"],["#059669","Termal"],["#ffffff","Panel"]],
+      font: "system-ui (sistem sans) — yuvarlak, ferah",
+      pros: ["Yeni başlayana en sıcak karşılama; korkutucu değil", "Sahne ile bütünleşir, HUD gökyüzünde kaybolmaz", "Duraklatma/yardım kartları doğal görünür"],
+      cons: ["Parlak güneşli sahnede beyaz panel kontrastı dikkat ister", "Teknik hissiyat zayıf; 'oyun' gibi durur"],
+      best: "Meraklı yeni başlayan. İlk uçuş korkusunu azaltmak ve geniş kitleye ulaşmak için."
+    },
+    spor: {
+      name: "C · Spor Kontrast",
+      tag: "Antrasit + turuncu, kalın italik rakamlar, köşeli paneller. Yarış telemetrisi enerjisi.",
+      palette: [["#111827","Gökyüzü"],["#ff6b1a","Aksan"],["#a3e635","Termal"],["#f97316","Planör"],["#ffffff","Metin"]],
+      font: "system-ui 800/900 italic — sıkıştırılmış spor hissi (Russo One ruhu, sistem karşılığı)",
+      pros: ["En güçlü kimlik ve akılda kalıcılık", "Hız/vario dev rakamlarla anında okunur", "Ekran görüntüsü paylaşımında öne çıkar"],
+      cons: ["Uzun oturumda yorucu olabilir", "Sakin süzülüş hissiyle çelişme riski"],
+      best: "Genç ve dinamik kitle; 'oyun' dili isteyenlere ve görev modu (sonraki sürüm) planlayanlara."
+    }
+  };
+
+  var stage = document.getElementById('stage');
+  var notes = document.getElementById('notes');
+  var buttons = Array.prototype.slice.call(document.querySelectorAll('[data-set]'));
+
+  function renderNotes(key) {
+    var n = NOTES[key], html = '';
+    html += '<h2>' + n.name + '</h2><p class="tag">' + n.tag + '</p>';
+    html += '<div><h3>Palet</h3><div class="swatches">';
+    n.palette.forEach(function (p) {
+      html += '<span class="sw"><i style="background:' + p[0] + '"></i>' + p[0] + '<br>' + p[1] + '</span>';
+    });
+    html += '</div><h3>Tipografi</h3><ul><li>' + n.font + '</li></ul></div>';
+    html += '<div><h3>Güçlü yanlar</h3><ul>' + n.pros.map(function (x) { return '<li>' + x + '</li>'; }).join('') + '</ul>';
+    html += '<h3>Zayıf yanlar</h3><ul>' + n.cons.map(function (x) { return '<li>' + x + '</li>'; }).join('') + '</ul>';
+    html += '<h3>En uygun</h3><ul><li>' + n.best + '</li></ul></div>';
+    notes.innerHTML = html;
+  }
+
+  function setTheme(key) {
+    stage.dataset.theme = key;
+    document.body.dataset.active = key;
+    buttons.forEach(function (b) { b.setAttribute('aria-pressed', b.dataset.set === key ? 'true' : 'false'); });
+    renderNotes(key);
+  }
+  buttons.forEach(function (b) { b.addEventListener('click', function () { setTheme(b.dataset.set); }); });
+  document.addEventListener('keydown', function (e) {
+    var map = { Digit1: 'aviyonik', Digit2: 'acik', Digit3: 'spor' };
+    if (map[e.code]) setTheme(map[e.code]);
+  });
+  setTheme('aviyonik');
+
+  /* örnek telemetri animasyonu */
+  var reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var elSpeed = document.querySelector('.js-speed');
+  var elAgl = document.querySelector('.js-agl');
+  var elMsl = document.querySelector('.js-msl');
+  var elVario = document.querySelector('.js-vario');
+  var elArrow = document.querySelector('.js-vario-arrow');
+  function fmtInt(n) { return Math.round(n).toLocaleString('tr-TR'); }
+  function fmtVar(n) { return (n >= 0 ? '+' : '−') + Math.abs(n).toFixed(1).replace('.', ','); }
+  function tick(now) {
+    var t = now / 1000;
+    var agl = 1200 + Math.sin(t * 0.11) * 45 + t * 0.35;
+    var vario = 2.5 + Math.sin(t * 0.7) * 0.6;
+    elSpeed.textContent = Math.round(91 + Math.sin(t * 0.5) * 3);
+    elAgl.textContent = fmtInt(agl);
+    elMsl.textContent = fmtInt(agl + 142);
+    elVario.textContent = fmtVar(vario);
+    elArrow.textContent = vario >= 0 ? '▲' : '▼';
+    if (!reduced) requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+</script>
+</body>
+</html>

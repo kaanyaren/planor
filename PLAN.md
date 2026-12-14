@@ -31,7 +31,7 @@ yalnızca uyarı gösterir (bölüm 8).
    Eller serbest (nötr çubuk) planör en iyi süzülüşe yakın uçar; oyuncu yalnızca düzeltme yapar.
 4. Yumuşak iniş ve çarpma ayrımı; uçuş istatistikleri (süre, yatay mesafe, azami irtifa MSL).
 5. 60 FPS hedefi, orta seviye dizüstü donanımında.
-6. Ağ isteği, hesap ve telemetri yok; uygulama çevrimdışı çalışır, hiçbir veri göndermez.
+6. Sunucu/telemetri yok; uygulama yalnızca kendi statik dosyalarını ister, oyun sırasında ağ isteği yapmaz ve veri göndermez.
 7. Klavye düzeni fark etmeksizin (Türkçe Q/F, AZERTY) aynı fiziksel tuşlar aynı işi yapar.
 
 ### Hedef dışı (MVP'de yok)
@@ -81,7 +81,7 @@ Arazi örnekleyicisi (`terrainAt`) `world.ts`'te üretilir ve `env` olarak fizi�
 `Input` ve `FlightState` tipleri `flightModel.ts`'te tanımlanır; `world.ts`/`hud.ts` okur, `main.ts` yazar.
 
 ```
-index.html            Boş kabuk: #app canvas + HUD kökü
+index.html            Boş kabuk: #app canvas (aria-label) + HUD kökü; WebGL yoksa açıklama metni
 src/
   main.ts             Boot, oyun döngüsü (RAF), kamera, girdi, resize, görünürlük/blur yönetimi
   flightModel.ts      Saf uçuş fiziği: durum, adım fonksiyonu, durum geçişleri, termal alanı, env arayüzü
@@ -449,6 +449,8 @@ Karar: pitch varsayılanı stick mantığındadır (çek = burun yukarı), nötr
 - **Pusula:** derece + 8 yön harfi (K, KD, D, GD, G, GB, B, KB; `index = floor(((heading+22.5) mod 360)/45)`).
 - **Uyarılar:** stall'da kırmızı "STALL" (yanıp sönme `prefers-reduced-motion` altında sabit),
   3600 m üstünde "BÖLGE SINIRI — geri dön".
+- **Kamera göstergesi:** mod geçişinde kısa süreli etiket ("Kamera: Takip" / "Kamera: Serbest") ve HUD köşesinde
+  güncel modun küçük etiketi.
 - **Alt köşe (küçük):** uçuş süresi (dk:sn), yatay mesafe (km), azami irtifa (MSL).
 - **Overlay katmanları (z-öncelik):** ortadaki sonuç kartı (iniş/çarpma) > duraklatma kartı > sol kenardaki yarı saydam
   yardım kartı. Sonuç ve duraklatma kartları `pointer-events: auto`; diğer her şey tıklamayı canvas'a geçirir.
@@ -458,7 +460,8 @@ Karar: pitch varsayılanı stick mantığındadır (çek = burun yukarı), nötr
   veya `H` ile kapanır, `H` her zaman açar/kapatır. Oyunu duraklatmaz. İçerik `hud.ts`'te tek sabittir ve kontrol
   tablosuyla aynı anda güncellenir.
 - Rakamlar `font-variant-numeric: tabular-nums` ile sabit genişlikte yazılır (değer değişince HUD zıplamaz).
-  Biçim: süre `dk:sn`, mesafe bir ondalıklı km, irtifa tam sayı m, vario işaretli tek ondalık (`+2.5`, `−0.8`).
+  Türkçe biçim: süre `dk:sn` (60 dk üstü `sa:dk:sn`), mesafe bir ondalıklı km (`5,4 km`), irtifa binlik noktalı tam sayı m
+  (`1.250 m`), hız tam sayı km/h, vario işaretli tek ondalık virgüllü (`+2,5`, `−0,8`). Ondalık/binklik biçimi `Intl.NumberFormat('tr-TR')` ile üretilir.
 - Görsel geri bildirim `hud.ts` içinde durum karşılaştırmasıyla yapılır: yalnızca değişen metin/renk DOM'a yazılır.
 - Küçük ekran (<640 px): yazılar küçülür, ikincil satırlar gizlenir. Canvas her zaman tam ekran.
 
@@ -557,7 +560,7 @@ Testler `node` ortamında koşar (jsdom gerekmez), süreler adımla sabitlenir, 
 | 3 | `world.ts`: yükseklik alanı + `terrainAt` (mesh ile aynı üçgen bölünmesi), arazi mesh/köşe renkleri, planör modeli (bölüm 7 işaretleri), termal görselleri, blob gölge, ışık/sis | 60 dk | Arazi ve işaretleri doğru model; termal silindirleri görünür; `terrainAt(0,0)` spawn'ı besler |
 | 4 | `main.ts`: ana döngü (alt adımlar), kamera (zemin kırpmalı, ofset sönümlü), `event.code` girdisi (blur/visibility/repeat/wheel), otomatik duraklatma | 35 dk | İşaret kontrolü manuel listede geçer; tekerlek sayfayı kaydırmaz; alçak geçişte kamera zemine girmez |
 | 5 | Zemin/sınır geçişleri: iniş yuvarlanması, çarpma sebepleri (öncelik tablosu), reset | 25 dk | Testler 7–10 geçer; tüm sebep metinleri doğru çıkar |
-| 6 | `hud.ts`: hız/irtifa/vario/süzülüş/pusula/uyarılar/istatistikler, sonuç ve duraklatma kartları | 40 dk | Termalde vario + etiket; stall'da uyarı; sayılar fizikle tutarlı |
+| 6 | `hud.ts`: hız/irtifa/vario/süzülüş/pusula/uyarılar/istatistikler, sonuç ve duraklatma kartları | 40 dk | Kullanıcının seçtiği görsel dil (PRD.md karar tablosu); termalde vario + etiket; stall'da uyarı; sayılar fizikle tutarlı |
 | 7 | Testleri tamamla (manuel liste), eksikleri kapat | 20 dk | Bölüm 11 listesi işaretli |
 | 8 | Yardım kartı (ilk açılışta açık), küçük ekran düzeni, dokunmatik rozet | 15 dk | `H` çalışır; ilk girdide kapanır; kontroller yardım metniyle birebir aynı |
 | 9 | `README.md` çalıştırma komutlarıyla, `npm run build` + `npm run preview` duman testi (yalnızca preview'da; dist alt yoldan açılır) | 10 dk | Testlerin tamamı ve preview'da 1 dakikalık kesintisiz uçuş |
