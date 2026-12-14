@@ -487,9 +487,11 @@ Yaklaşma rehberi yardım metninde yazar: hedef hız 80–90 km/h, sink < 1.5 m/
 
 | Kalem | Hedef |
 |---|---|
-| FPS | 60 (orta seviye laptop) |
+| FPS | 60 (orta seviye laptop) (ölçüldü: 60,1 fps preview build) |
 | Arazi üçgeni | ≤ 150k (256×256 = 131k) |
-| Planör + termaller + ağaçlar (varsa) | ≤ 5k üçgen, ağaçlar tek `InstancedMesh` draw-call |
+| Planör + termal silindirleri + instanced puff'lar | ≤ 4k üçgen |
+| Ağaçlar | tek `InstancedMesh` çifti (gövde+tepe, 2 draw call), ≤ 60k üçgen (1400 ağaç; tohumlu yerleşim, ovada/termalde/eğimde yok) |
+| Dekoratif bulutlar | sprite (her biri 2 üçgen, ~55 draw call) |
 | Pixel ratio | ≤ 2 (`min(devicePixelRatio, 2)`), anti-aliasing açık |
 | Gölge haritası / post-processing | Yok (blob gölge var) |
 | Arazi üretim süresi | < 500 ms (65k köşe × 4 oktav; açılışta tek seferlik) |

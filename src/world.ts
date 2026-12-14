@@ -153,7 +153,8 @@ function buildHeightfield(): Float32Array {
 
 const HEIGHTFIELD = buildHeightfield();
 
-// Ham üçgen sampler: hücreye kırpma + barycentric interpolasyon (mesh ile aynı köşegen).
+// Ham üçgen sampler: tahsissiz skaler yol; hücre içi (u,v) + mesh ile aynı köşegen.
+// heights indeksi: base = iz*GRID_VERTICES+ix (→h00), +1 →h10, +GRID_VERTICES →h01, +GRID_VERTICES+1 →h11.
 function heightAt(x: number, z: number): number {
   const cx = Number.isNaN(x) ? 0 : Math.min(HALF_WORLD_M, Math.max(-HALF_WORLD_M, x));
   const cz = Number.isNaN(z) ? 0 : Math.min(HALF_WORLD_M, Math.max(-HALF_WORLD_M, z));
@@ -163,22 +164,14 @@ function heightAt(x: number, z: number): number {
   const iz = Math.min(GRID_N - 1, Math.max(0, Math.floor(fz)));
   const u = clamp01(fx - ix);
   const v = clamp01(fz - iz);
-  const [first, second] = cellTriangles(ix, iz);
-  const tri = u + v <= 1 ? first : second;
-
-  const vertexXZ = (index: number): [number, number] => [
-    -HALF_WORLD_M + (index % GRID_VERTICES) * CELL_SIZE_M,
-    -HALF_WORLD_M + Math.floor(index / GRID_VERTICES) * CELL_SIZE_M,
-  ];
-  const [x0, z0] = vertexXZ(tri[0]);
-  const [x1, z1] = vertexXZ(tri[1]);
-  const [x2, z2] = vertexXZ(tri[2]);
-  const denom = (z1 - z2) * (x0 - x2) + (x2 - x1) * (z0 - z2);
-  if (denom === 0) return HEIGHTFIELD[tri[0]];
-  const w0 = ((z1 - z2) * (cx - x2) + (x2 - x1) * (cz - z2)) / denom;
-  const w1 = ((z2 - z0) * (cx - x2) + (x0 - x2) * (cz - z2)) / denom;
-  const w2 = 1 - w0 - w1;
-  return w0 * HEIGHTFIELD[tri[0]] + w1 * HEIGHTFIELD[tri[1]] + w2 * HEIGHTFIELD[tri[2]];
+  const base = iz * GRID_VERTICES + ix;
+  const h00 = HEIGHTFIELD[base];
+  const h10 = HEIGHTFIELD[base + 1];
+  const h01 = HEIGHTFIELD[base + GRID_VERTICES];
+  const h11 = HEIGHTFIELD[base + GRID_VERTICES + 1];
+  // Köşegen (x1,z0)-(x0,z1): u+v<=1 ilk üçgen [h00,h01,h10], aksi hâlde ikinci [h10,h01,h11].
+  if (u + v <= 1) return (1 - u - v) * h00 + v * h01 + u * h10;
+  return (1 - v) * h10 + (1 - u) * h01 + (u + v - 1) * h11;
 }
 
 function gradientAt(x: number, z: number): { dhdx: number; dhdz: number } {
@@ -266,8 +259,9 @@ function buildTerrainMesh(detailMap: THREE.Texture): THREE.Mesh {
   const uvs = new Float32Array(vertexCount * 2);
 
   const grass = new THREE.Color(0x5d9c59);
+  const grassAlt = new THREE.Color(0x6fa860);
   const dryGrass = new THREE.Color(0xcbb87a);
-  const rock = new THREE.Color(0x8d857b);
+  const rock = new THREE.Color(0x74685c);
   const snow = new THREE.Color(0xf4f7f8);
   const color = new THREE.Color();
 
@@ -290,6 +284,8 @@ function buildTerrainMesh(detailMap: THREE.Texture): THREE.Mesh {
       const slopeDeg = (Math.atan(Math.hypot(dhdx, dhdz)) * 180) / Math.PI;
 
       color.copy(grass);
+      // Köşe başına deterministik çimen varyasyonu (build-time; eşikler/ova rengi aşağıda korunur).
+      color.lerp(grassAlt, hashLattice(ix, iz, 99) * 0.55);
       color.lerp(rock, smoothstep01((h - ROCK_HEIGHT_M) / ROCK_HEIGHT_BAND_M) * 0.65);
       color.lerp(rock, smoothstep01((slopeDeg - ROCK_SLOPE_DEG) / ROCK_SLOPE_BAND_DEG));
       color.lerp(snow, smoothstep01((h - SNOW_LINE_M) / SNOW_BAND_M));
@@ -359,7 +355,18 @@ function buildThermalVisuals(scene: THREE.Scene): void {
     roughness: 1,
     metalness: 0,
   });
-  const cloudGeometry = new THREE.SphereGeometry(1, 18, 12);
+  const cloudPuffs = new THREE.InstancedMesh(
+    new THREE.SphereGeometry(1, 7, 5),
+    cloudMaterial,
+    THERMALS.length * CLOUD_PUFFS.length,
+  );
+  cloudPuffs.renderOrder = 3;
+  cloudPuffs.frustumCulled = false;
+  const puffMatrix = new THREE.Matrix4();
+  const puffQuaternion = new THREE.Quaternion();
+  const puffPosition = new THREE.Vector3();
+  const puffScale = new THREE.Vector3();
+  let puffIndex = 0;
 
   for (const thermal of THERMALS) {
     const centerGroundY = heightAt(thermal.x, thermal.z);
@@ -390,18 +397,20 @@ function buildThermalVisuals(scene: THREE.Scene): void {
     scene.add(cylinder);
 
     for (const puff of CLOUD_PUFFS) {
-      const cloud = new THREE.Mesh(cloudGeometry, cloudMaterial);
       const puffRadius = thermal.radius * 0.8 * puff.scale;
-      cloud.scale.set(puffRadius, puffRadius * 0.32, puffRadius * 0.75);
-      cloud.position.set(
+      puffScale.set(puffRadius, puffRadius * 0.32, puffRadius * 0.75);
+      puffPosition.set(
         thermal.x + puff.dx * thermal.radius,
         topY + puff.dy,
         thermal.z + puff.dz * thermal.radius,
       );
-      cloud.renderOrder = 3;
-      scene.add(cloud);
+      puffMatrix.compose(puffPosition, puffQuaternion, puffScale);
+      cloudPuffs.setMatrixAt(puffIndex++, puffMatrix);
     }
   }
+
+  cloudPuffs.instanceMatrix.needsUpdate = true;
+  scene.add(cloudPuffs);
 }
 
 // --- Planör modeli (burnu -Z'ye bakar; hareket Wave 2B) ---
@@ -429,10 +438,19 @@ function buildGlider(): GliderRig {
   group.rotation.order = 'YXZ';
   const fuselageY = 0.15;
 
-  const fuselageGeometry = new THREE.CapsuleGeometry(0.55, 5.7, 6, 18); // toplam ~6.8 m
-  fuselageGeometry.rotateX(Math.PI / 2);
-  const fuselage = new THREE.Mesh(fuselageGeometry, white);
-  fuselage.position.set(0, fuselageY, 0);
+  // İnceltilmiş gövde (~6.8 m): rotX(π/2) ile +Y→+Z (kuyruk); radiusTop küçük→kuyruk, radiusBottom geniş→burun.
+  // Silindir z∈[-2.7, 3.4], burun küresi ön ucu z=-3.4'e kapatır; yalnızca gövde grubu hafif yukarı kayık (kanopi oturuşu).
+  const fuselage = new THREE.Group();
+  fuselage.position.set(0, fuselageY + 0.08, 0);
+  const bodyGeometry = new THREE.CylinderGeometry(0.12, 0.58, 6.1, 18);
+  bodyGeometry.rotateX(Math.PI / 2);
+  const body = new THREE.Mesh(bodyGeometry, white);
+  body.position.set(0, 0, 0.35);
+  fuselage.add(body);
+  const nose = new THREE.Mesh(new THREE.SphereGeometry(0.58, 18, 12), white);
+  nose.scale.set(1, 1, 0.7 / 0.58);
+  nose.position.set(0, 0, -2.7);
+  fuselage.add(nose);
   group.add(fuselage);
 
   const canopy = new THREE.Mesh(new THREE.SphereGeometry(0.58, 24, 16, 0, Math.PI * 2, 0, Math.PI / 2), canopyMaterial);
@@ -669,7 +687,7 @@ export function createWorld(container: HTMLElement): WorldHandle {
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(HORIZON_COLOR_HEX);
-  scene.fog = new THREE.Fog(HORIZON_COLOR_HEX, 1800, 6500);
+  scene.fog = new THREE.Fog(HORIZON_COLOR_HEX, 2200, 7500);
 
   const camera = new THREE.PerspectiveCamera(60, 16 / 9, 0.5, 15000);
   const groundAtOrigin = heightAt(0, 0);
