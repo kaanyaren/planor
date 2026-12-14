@@ -229,8 +229,9 @@ yuvarlanmayı işler (aşağıda).
    bu adımda `pitchDeg −= 25°/s·dt` ve kanat düşmesi `rollDeg += (rollDeg ≥ 0 ? +1 : −1) · 12°/s·dt`
    uygulanır (rastgelelik yok; testler deterministik), ardından durum sınırları bir kez daha kırpılır.
    Stall çıktıktan sonra düşürme etkisi de kesilir.
-3. **Kuvvetler (C):** `Cl = clamp(0.09 · aoa, −0.8, 1.4)`; `stalled` ise `Cl *= 0.5`.
-   `q = 0.5 · ρ · v²`, `L = q·S·Cl`, `D = q·S·(Cd0 + k·Cl²)`.
+3. **Kuvvetler (C):** `ClNom = clamp(0.09 · aoa, −0.8, 1.4)`; kaldırma katsayısı `Cl = stalled ? 0.5·ClNom : ClNom`.
+   Sürükleme nominal (stall öncesi) `ClNom`'dan hesaplanır — yarı Cl ile hesaplanan sürükleme test 2 eşiğini ıskalar (24,54 m/s, eşik 24,5).
+   `q = 0.5 · ρ · v²`, `L = q·S·Cl`, `D = q·S·(Cd0 + k·ClNom²)`.
 4. **Uçuş yolu açısı (D):** `γ += (L·cos(roll) − m·g·cos γ) / (m · max(v, 5)) · dt` (radyan); γ ∈ [−70°, +45°] kırpılır.
    Yatışta kaldırmanın dikey bileşeni azaldığı için dönüşte batma kendiliğinden artar; ayrı terim yoktur.
 5. **Hız (E):** `v += (−D/m − g·sin γ) · dt`; v ∈ [0, 75] m/s kırpılır.

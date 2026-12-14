@@ -94,24 +94,151 @@ export const THERMALS: readonly Thermal[] = [
   { x: 300, z: -1900, radius: 100, maxLift: 2.2, topAgl: 1800 },
 ];
 
+const DEG_TO_RAD = Math.PI / 180;
+const RAD_TO_DEG = 180 / Math.PI;
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
+}
+
+function sanitizeInput(value: number): number {
+  return Number.isFinite(value) ? clamp(value, -1, 1) : 0;
+}
+
 export function createInitialState(env: Env): FlightState {
-  void env;
-  throw new Error('not implemented');
+  const groundY = env.terrainAt(0, 0).y;
+  const y = groundY + CONFIG.spawnAglM;
+  const varioAero = CONFIG.spawnSpeedMs * Math.sin(CONFIG.spawnGammaDeg * DEG_TO_RAD);
+  return {
+    pos: { x: 0, y, z: 0 },
+    headingDeg: 0,
+    velocity: CONFIG.spawnSpeedMs,
+    gammaDeg: CONFIG.spawnGammaDeg,
+    pitchDeg: CONFIG.trimPitchDeg,
+    rollDeg: 0,
+    aoaDeg: CONFIG.trimPitchDeg - CONFIG.spawnGammaDeg,
+    stalled: false,
+    varioAero,
+    thermalLift: 0,
+    varioTotal: varioAero,
+    groundY,
+    flightTimeS: 0,
+    distanceM: 0,
+    maxAltM: y,
+    outOfBounds: false,
+    mode: 'flying',
+    crashReason: null,
+  };
 }
 
 export function stepFlight(state: FlightState, input: Input, dt: number, env: Env): FlightState {
-  void state; void input; void dt; void env;
-  throw new Error('not implemented');
+  if (!Number.isFinite(dt) || dt <= 0) return state;
+  if (state.mode === 'paused' || state.mode === 'crashed') return state;
+  // Wave 2A: landed yuvarlanması bu birimde yok; landed'da da no-op.
+  if (state.mode === 'landed') return state;
+
+  const pitchInput = sanitizeInput(input.pitch);
+  const rollInput = sanitizeInput(input.roll);
+  const yawInput = sanitizeInput(input.yaw);
+
+  // 1. Tutum: hız sınırlı yaklaşım, sonra durum sınırları.
+  const pitchTarget = clamp(
+    CONFIG.trimPitchDeg + pitchInput * CONFIG.pitchInputRangeDeg,
+    CONFIG.pitchTargetMinDeg,
+    CONFIG.pitchTargetMaxDeg,
+  );
+  const rollTarget = rollInput * CONFIG.rollTargetMaxDeg;
+  state.pitchDeg = clamp(
+    state.pitchDeg + clamp(pitchTarget - state.pitchDeg, -CONFIG.pitchRateDegS * dt, CONFIG.pitchRateDegS * dt),
+    CONFIG.pitchMinDeg,
+    CONFIG.pitchMaxDeg,
+  );
+  state.rollDeg = clamp(
+    state.rollDeg + clamp(rollTarget - state.rollDeg, -CONFIG.rollRateDegS * dt, CONFIG.rollRateDegS * dt),
+    CONFIG.rollMinDeg,
+    CONFIG.rollMaxDeg,
+  );
+
+  // 2. Hücum açısı ve stall; düşürme etkileri aynı alt adımda uygulanır.
+  const aoaDeg = clamp(state.pitchDeg - state.gammaDeg, CONFIG.aoaMinDeg, CONFIG.aoaMaxDeg);
+  state.aoaDeg = aoaDeg;
+  state.stalled = nextStalled(state.stalled, aoaDeg, state.velocity);
+  if (state.stalled) {
+    state.pitchDeg = clamp(state.pitchDeg - CONFIG.stallPitchDropDegS * dt, CONFIG.pitchMinDeg, CONFIG.pitchMaxDeg);
+    state.rollDeg = clamp(
+      state.rollDeg + (state.rollDeg >= 0 ? 1 : -1) * CONFIG.stallWingDropDegS * dt,
+      CONFIG.rollMinDeg,
+      CONFIG.rollMaxDeg,
+    );
+  }
+
+  // 3. Kuvvetler. Stall lift'i yarıya indirir; sürükleme nominal Cl'den hesaplanır.
+  const clNominal = clamp(CONFIG.clPerAoaDeg * aoaDeg, CONFIG.clMin, CONFIG.clMax);
+  const cl = state.stalled ? clNominal * CONFIG.stalledClFactor : clNominal;
+  const velocityBefore = state.velocity;
+  const q = 0.5 * CONFIG.airDensity * velocityBefore * velocityBefore;
+  const lift = q * CONFIG.wingAreaM2 * cl;
+  const drag = q * CONFIG.wingAreaM2 * (CONFIG.cd0 + CONFIG.inducedDragK * clNominal * clNominal);
+  const rollRad = state.rollDeg * DEG_TO_RAD;
+
+  // 4. Uçuş yolu açısı γ.
+  const gammaRadBefore = state.gammaDeg * DEG_TO_RAD;
+  const gammaDeltaDeg = (
+    (lift * Math.cos(rollRad) - CONFIG.massKg * CONFIG.gravity * Math.cos(gammaRadBefore)) /
+      (CONFIG.massKg * Math.max(velocityBefore, CONFIG.minSpeedForCalcMs)) *
+      dt
+  ) * RAD_TO_DEG;
+  state.gammaDeg = clamp(state.gammaDeg + gammaDeltaDeg, CONFIG.gammaMinDeg, CONFIG.gammaMaxDeg);
+  const gammaRad = state.gammaDeg * DEG_TO_RAD;
+
+  // 5. Hız.
+  state.velocity = clamp(
+    state.velocity + (-drag / CONFIG.massKg - CONFIG.gravity * Math.sin(gammaRad)) * dt,
+    CONFIG.velocityMinMs,
+    CONFIG.velocityMaxMs,
+  );
+
+  // 6. Yön; heading [0, 360)'a sarılır.
+  const turnRadS = (lift * Math.sin(rollRad)) /
+    (CONFIG.massKg * Math.max(state.velocity, CONFIG.minSpeedForCalcMs) * Math.max(Math.cos(gammaRad), CONFIG.minCosGamma));
+  const headingDeltaDeg = (turnRadS + yawInput * CONFIG.yawInputRateDegS * DEG_TO_RAD) * dt * RAD_TO_DEG;
+  state.headingDeg = (((state.headingDeg + headingDeltaDeg) % 360) + 360) % 360;
+
+  // 7. Dikey hız ve termal.
+  state.varioAero = state.velocity * Math.sin(gammaRad);
+  state.thermalLift = thermalLiftAt(state.pos, env);
+  state.varioTotal = state.varioAero + state.thermalLift;
+
+  // 8. Konum ve dünya sınırı.
+  const vh = state.velocity * Math.cos(gammaRad);
+  const headingRad = state.headingDeg * DEG_TO_RAD;
+  state.pos.x = clamp(state.pos.x + Math.sin(headingRad) * vh * dt, -CONFIG.worldLimitM, CONFIG.worldLimitM);
+  state.pos.z = clamp(state.pos.z - Math.cos(headingRad) * vh * dt, -CONFIG.worldLimitM, CONFIG.worldLimitM);
+  state.pos.y += state.varioTotal * dt;
+  state.outOfBounds = Math.abs(state.pos.x) > CONFIG.worldWarnLimitM || Math.abs(state.pos.z) > CONFIG.worldWarnLimitM;
+
+  // 9. İstatistikler; yalnızca flying'de (diğer modlar yukarıda döndü).
+  state.flightTimeS += dt;
+  state.distanceM += vh * dt;
+  state.maxAltM = Math.max(state.maxAltM, state.pos.y);
+
+  // 10. Zemin (J). Wave 2A: classifyTouchdown ile temas geçişleri eklenecek.
+  const ground = env.terrainAt(state.pos.x, state.pos.z);
+  state.groundY = ground.y;
+  state.pos.y = Math.max(state.pos.y, ground.y + CONFIG.contactOffsetM);
+  return state;
 }
 
 export function togglePause(state: FlightState): FlightState {
-  void state;
-  throw new Error('not implemented');
+  if (state.mode === 'flying') state.mode = 'paused';
+  else if (state.mode === 'paused') state.mode = 'flying';
+  return state;
 }
 
 export function nextStalled(stalled: boolean, aoaDeg: number, v: number): boolean {
-  void stalled; void aoaDeg; void v;
-  throw new Error('not implemented');
+  if (aoaDeg > CONFIG.stallAoaDeg || v < CONFIG.stallSpeedMs) return true;
+  if (aoaDeg <= CONFIG.stallExitAoaDeg && v >= CONFIG.stallExitSpeedMs) return false;
+  return stalled;
 }
 
 export function classifyTouchdown(
@@ -119,10 +246,20 @@ export function classifyTouchdown(
   ground: { y: number; slopeDeg: number },
 ): { mode: 'landed' } | { mode: 'crashed'; reason: string } {
   void state; void ground;
+  // Wave 2A
   throw new Error('not implemented');
 }
 
 export function thermalLiftAt(pos: { x: number; y: number; z: number }, env: Env): number {
-  void pos; void env;
-  throw new Error('not implemented');
+  const groundY = env.terrainAt(pos.x, pos.z).y;
+  const agl = Math.max(0, pos.y - groundY);
+  let total = 0;
+  for (const t of env.thermals) {
+    const d = Math.hypot(pos.x - t.x, pos.z - t.z);
+    const falloff = Math.exp(-((d / t.radius) ** 2));
+    const upperEnvelope = clamp((t.topAgl - agl) / CONFIG.thermalEnvelopeFadeM, 0, 1);
+    const lowerEnvelope = clamp(agl / CONFIG.thermalGroundFadeM, 0, 1);
+    total += t.maxLift * falloff * upperEnvelope * lowerEnvelope;
+  }
+  return Math.min(total, CONFIG.thermalMaxTotalLiftMs);
 }

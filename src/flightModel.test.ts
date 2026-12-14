@@ -1,0 +1,299 @@
+import { describe, expect, it } from 'vitest';
+import {
+  CONFIG,
+  THERMALS,
+  createInitialState,
+  nextStalled,
+  stepFlight,
+  thermalLiftAt,
+  togglePause,
+  type Env,
+  type FlightState,
+  type Input,
+} from './flightModel';
+
+const DT = 1 / 60;
+const NEUTRAL: Input = { pitch: 0, roll: 0, yaw: 0 };
+
+const flatEnv: Env = {
+  terrainAt: () => ({ y: 0, slopeDeg: 0 }),
+  thermals: [],
+};
+
+const thermalEnv: Env = {
+  terrainAt: () => ({ y: 0, slopeDeg: 0 }),
+  thermals: THERMALS,
+};
+
+function stepMany(state: FlightState, input: Input, steps: number, env: Env = flatEnv): FlightState {
+  for (let i = 0; i < steps; i++) stepFlight(state, input, DT, env);
+  return state;
+}
+
+function expectAllFinite(state: FlightState): void {
+  const values = [
+    state.pos.x, state.pos.y, state.pos.z,
+    state.headingDeg, state.velocity, state.gammaDeg,
+    state.pitchDeg, state.rollDeg, state.aoaDeg,
+    state.varioAero, state.thermalLift, state.varioTotal,
+    state.groundY, state.flightTimeS, state.distanceM, state.maxAltM,
+  ];
+  for (const v of values) expect(Number.isFinite(v)).toBe(true);
+}
+
+function headingDeltaDeg(from: number, to: number): number {
+  return (((to - from) % 360) + 540) % 360 - 180;
+}
+
+describe('başlangıç koşulu', () => {
+  it('spawn tablosunu birebir kurar', () => {
+    const env: Env = { terrainAt: () => ({ y: 100, slopeDeg: 0 }), thermals: [] };
+    const s = createInitialState(env);
+    expect(s.pos).toEqual({ x: 0, y: 1300, z: 0 });
+    expect(s.headingDeg).toBe(0);
+    expect(s.pitchDeg).toBe(CONFIG.trimPitchDeg);
+    expect(s.rollDeg).toBe(0);
+    expect(s.gammaDeg).toBe(CONFIG.spawnGammaDeg);
+    expect(s.velocity).toBe(CONFIG.spawnSpeedMs);
+    expect(s.aoaDeg).toBe(8);
+    expect(s.stalled).toBe(false);
+    expect(s.varioAero).toBeCloseTo(25 * Math.sin(-2 * Math.PI / 180), 10);
+    expect(s.varioAero).toBeCloseTo(-0.87, 1);
+    expect(s.thermalLift).toBe(0);
+    expect(s.varioTotal).toBe(s.varioAero);
+    expect(s.groundY).toBe(100);
+    expect(s.flightTimeS).toBe(0);
+    expect(s.distanceM).toBe(0);
+    expect(s.maxAltM).toBe(1300);
+    expect(s.outOfBounds).toBe(false);
+    expect(s.mode).toBe('flying');
+    expect(s.crashReason).toBeNull();
+  });
+});
+
+describe('test 1 — nötr çubuk dengesi (trim)', () => {
+  it('600 adım sonunda trim aralığında kalır, stall olmaz', () => {
+    const s = stepMany(createInitialState(flatEnv), NEUTRAL, 600);
+    expect(s.varioTotal).toBeGreaterThanOrEqual(-1.2);
+    expect(s.varioTotal).toBeLessThanOrEqual(-0.4);
+    expect(s.velocity).toBeGreaterThanOrEqual(22);
+    expect(s.velocity).toBeLessThanOrEqual(28);
+    const vh = s.velocity * Math.cos(s.gammaDeg * Math.PI / 180);
+    expect(vh / Math.abs(s.varioAero)).toBeGreaterThan(25);
+    expect(s.stalled).toBe(false);
+  });
+});
+
+describe('test 2 — enerji', () => {
+  it('pitch=-1 ile 4 s içinde hız > 32 m/s', () => {
+    const s = createInitialState(flatEnv);
+    let maxV = 0;
+    for (let i = 0; i < 240; i++) {
+      stepFlight(s, { pitch: -1, roll: 0, yaw: 0 }, DT, flatEnv);
+      maxV = Math.max(maxV, s.velocity);
+    }
+    expect(maxV).toBeGreaterThan(32);
+    expect(s.velocity).toBeGreaterThan(32);
+  });
+
+  it('pitch=+1 ile 2 s içinde stall ve hız düşüşü', () => {
+    const s = createInitialState(flatEnv);
+    let sawStall = false;
+    let minV = s.velocity;
+    for (let i = 0; i < 120; i++) {
+      stepFlight(s, { pitch: 1, roll: 0, yaw: 0 }, DT, flatEnv);
+      sawStall = sawStall || s.stalled;
+      minV = Math.min(minV, s.velocity);
+    }
+    expect(sawStall).toBe(true);
+    expect(s.stalled).toBe(true);
+    expect(minV).toBeLessThan(24.5);
+    expect(s.velocity).toBeLessThan(24.5);
+  });
+});
+
+describe('test 3 — stall ve kurtuluş + histerezis', () => {
+  it('nextStalled histerezis sınırları', () => {
+    expect(nextStalled(true, 13, 19)).toBe(true);
+    expect(nextStalled(true, 12, 19.5)).toBe(false);
+    expect(nextStalled(false, 14.9, 20)).toBe(false);
+    // Giriş sınırları da kilitlenir.
+    expect(nextStalled(false, 15.1, 25)).toBe(true);
+    expect(nextStalled(false, 10, 17.7)).toBe(true);
+  });
+
+  it('elle kurulu stall durumu 1 s içinde stall olur, pitch=-1 ile 8 s içinde kurtulur', () => {
+    const s = createInitialState(flatEnv);
+    s.velocity = 15;
+    s.pitchDeg = 20;
+    s.gammaDeg = 0;
+    s.stalled = false;
+
+    let sawStall = false;
+    for (let i = 0; i < 60; i++) {
+      stepFlight(s, { pitch: 1, roll: 0, yaw: 0 }, DT, flatEnv);
+      sawStall = sawStall || s.stalled;
+    }
+    expect(sawStall).toBe(true);
+    expect(s.stalled).toBe(true);
+
+    stepMany(s, { pitch: -1, roll: 0, yaw: 0 }, 480);
+    expect(s.stalled).toBe(false);
+    expect(s.aoaDeg).toBeLessThan(12);
+    expect(s.velocity).toBeGreaterThan(19.5);
+  });
+});
+
+describe('test 4 — yön işareti ve dönüşte batma', () => {
+  it('roll=+0.6 heading\'i artırır, roll=-0.6 azaltır', () => {
+    const right = stepMany(createInitialState(flatEnv), { pitch: 0, roll: 0.6, yaw: 0 }, 120);
+    expect(headingDeltaDeg(0, right.headingDeg)).toBeGreaterThan(0);
+
+    const left = stepMany(createInitialState(flatEnv), { pitch: 0, roll: -0.6, yaw: 0 }, 120);
+    expect(headingDeltaDeg(0, left.headingDeg)).toBeLessThan(0);
+  });
+
+  it('roll=1 yerleşmiş dönüşte sink düz süzülüşten belirgin büyük', () => {
+    const straight = stepMany(createInitialState(flatEnv), NEUTRAL, 600);
+    const straightSink = -straight.varioTotal;
+
+    const turn = stepMany(createInitialState(flatEnv), { pitch: 0, roll: 1, yaw: 0 }, 600);
+    const turnSink = -turn.varioTotal;
+
+    expect(turnSink).toBeGreaterThan(straightSink + 0.3);
+    expect(turnSink).toBeGreaterThan(1.2);
+  });
+});
+
+describe('test 5 — tutum işareti regresyonu', () => {
+  it('pitch=+1 pitchDeg artırır, roll=+1 rollDeg artırır', () => {
+    const pitched = stepMany(createInitialState(flatEnv), { pitch: 1, roll: 0, yaw: 0 }, 10);
+    expect(pitched.pitchDeg).toBeGreaterThan(CONFIG.trimPitchDeg);
+
+    const rolled = stepMany(createInitialState(flatEnv), { pitch: 0, roll: 1, yaw: 0 }, 10);
+    expect(rolled.rollDeg).toBeGreaterThan(0);
+  });
+});
+
+describe('test 6 — termal (gerçek THERMALS)', () => {
+  const first = THERMALS[0]!;
+
+  it('merkez lift, yarıçap ötesinin 2 katından büyük', () => {
+    const center = thermalLiftAt({ x: first.x, y: 100, z: first.z }, thermalEnv);
+    const atRadius = thermalLiftAt({ x: first.x + first.radius, y: 100, z: first.z }, thermalEnv);
+    expect(center).toBeGreaterThan(atRadius * 2);
+    expect(center).toBeLessThanOrEqual(CONFIG.thermalMaxTotalLiftMs);
+  });
+
+  it('merkezde varioTotal > 0 olur', () => {
+    const s = createInitialState(thermalEnv);
+    s.pos = { x: first.x, y: 100, z: first.z };
+    stepFlight(s, NEUTRAL, DT, thermalEnv);
+    expect(s.thermalLift).toBeGreaterThan(0);
+    expect(s.varioTotal).toBeGreaterThan(0);
+  });
+
+  it('toplam katkı 6 m/s tavanını geçmez (üst üste binen kolonlar)', () => {
+    const overlapping: Env = {
+      terrainAt: () => ({ y: 0, slopeDeg: 0 }),
+      thermals: [first, first],
+    };
+    expect(thermalLiftAt({ x: first.x, y: 100, z: first.z }, overlapping)).toBeLessThanOrEqual(6);
+    expect(thermalLiftAt({ x: first.x, y: 100, z: first.z }, thermalEnv)).toBeLessThanOrEqual(6);
+  });
+
+  it('AGL 10 m altında söner, topAgl üstünde sıfırdır', () => {
+    const at100 = thermalLiftAt({ x: first.x, y: 100, z: first.z }, thermalEnv);
+    const at5 = thermalLiftAt({ x: first.x, y: 5, z: first.z }, thermalEnv);
+    const atGround = thermalLiftAt({ x: first.x, y: 0, z: first.z }, thermalEnv);
+    expect(at5).toBeLessThan(at100);
+    expect(atGround).toBe(0);
+    expect(thermalLiftAt({ x: first.x, y: 1900, z: first.z }, thermalEnv)).toBe(0);
+    expect(thermalLiftAt({ x: first.x, y: first.topAgl, z: first.z }, thermalEnv)).toBe(0);
+  });
+});
+
+describe('test 11 — duraklatma', () => {
+  it('paused modunda stepFlight hiçbir şeyi değiştirmez', () => {
+    const s = createInitialState(flatEnv);
+    stepMany(s, NEUTRAL, 10);
+    togglePause(s);
+    expect(s.mode).toBe('paused');
+    const before = structuredClone(s);
+    const result = stepFlight(s, { pitch: 1, roll: 1, yaw: 1 }, DT, flatEnv);
+    expect(result).toBe(s);
+    expect(s).toEqual(before);
+  });
+
+  it('crashed modunda stepFlight hiçbir şeyi değiştirmez', () => {
+    const s = createInitialState(flatEnv);
+    s.mode = 'crashed';
+    s.crashReason = 'test';
+    const before = structuredClone(s);
+    expect(stepFlight(s, NEUTRAL, DT, flatEnv)).toBe(s);
+    expect(s).toEqual(before);
+  });
+
+  it('togglePause yalnızca flying <-> paused geçirir', () => {
+    const s = createInitialState(flatEnv);
+    togglePause(s);
+    expect(s.mode).toBe('paused');
+    togglePause(s);
+    expect(s.mode).toBe('flying');
+
+    for (const mode of ['landed', 'crashed'] as const) {
+      const terminal = createInitialState(flatEnv);
+      terminal.mode = mode;
+      const before = structuredClone(terminal);
+      togglePause(terminal);
+      expect(terminal).toEqual(before);
+      expect(terminal.mode).toBe(mode);
+    }
+  });
+});
+
+describe('test 12 — NaN güvenliği, girdi ve dt savunması', () => {
+  it('uç koşullarda (v=0, γ=±70°, pitch ±35°) tüm alanlar sonlu', () => {
+    for (const velocity of [0, 25]) {
+      for (const gammaDeg of [-70, 70]) {
+        for (const pitchDeg of [-35, 35]) {
+          const s = createInitialState(flatEnv);
+          s.velocity = velocity;
+          s.gammaDeg = gammaDeg;
+          s.pitchDeg = pitchDeg;
+          stepMany(s, NEUTRAL, 30);
+          expectAllFinite(s);
+        }
+      }
+    }
+  });
+
+  it('NaN/±Infinity girdilerde tüm alanlar sonlu kalır', () => {
+    const inputs: Input[] = [
+      { pitch: Number.NaN, roll: Number.POSITIVE_INFINITY, yaw: Number.NaN },
+      { pitch: Number.NEGATIVE_INFINITY, roll: Number.NaN, yaw: Number.POSITIVE_INFINITY },
+    ];
+    for (const input of inputs) {
+      const s = stepMany(createInitialState(flatEnv), input, 60);
+      expectAllFinite(s);
+    }
+  });
+
+  it('±2 girdiler ±1 girdilerle aynı davranışı verir (kırpma)', () => {
+    for (const sign of [1, -1] as const) {
+      const clamped = stepMany(createInitialState(flatEnv), { pitch: sign, roll: sign, yaw: sign }, 60);
+      const over = stepMany(createInitialState(flatEnv), { pitch: sign * 2, roll: sign * 2, yaw: sign * 2 }, 60);
+      expectAllFinite(over);
+      expect(over).toEqual(clamped);
+    }
+  });
+
+  it('geçersiz dt durumu değiştirmeden döndürür', () => {
+    for (const dt of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
+      const s = createInitialState(flatEnv);
+      const before = structuredClone(s);
+      expect(stepFlight(s, { pitch: 1, roll: 1, yaw: 1 }, dt, flatEnv)).toBe(s);
+      expect(s).toEqual(before);
+    }
+  });
+});
