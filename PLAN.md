@@ -188,7 +188,7 @@ crashReason:  string | null   yalnızca 'crashed' modunda dolu (bölüm 5 zemin 
 | Tutum hızları | pitch 45°/s, roll 90°/s | Hız sınırlı yaklaşım; ayrı yumuşatma yok |
 | Tutum sınırları | pitch [−35°, +25°], roll [−70°, +70°] | Akrobasi bilinçli olarak yok |
 | Stall girişi | α > 15° **veya** v < 17.8 m/s | Türetilmiş stall hızı ≈ 64 km/h: √(2mg / (ρ·S·Clmax)) |
-| Stall çıkışı | α < 12° **ve** v > 19.5 m/s | Histerezis; eşikte kare kare açılıp kapanmayı önler |
+| Stall çıkışı | α ≤ 12° **ve** v ≥ 19.5 m/s | Histerezis; eşikte kare kare açılıp kapanmayı önler (sınırlar kapsayıcı — test 3 bu sınırı kilitler) |
 | Stall etkileri | Cl ×0.5, pitch hızına −25°/s, kanat düşmesi ±12°/s | Kanat düşmesi işareti mevcut roll işaretine göre (roll = 0 → +) |
 | Uçuş yolu açısı γ | [−70°, +45°] | |
 | Hız v | [0, 75] m/s | Üstünde kırpılır; sürükleme normal dalışta dengeyi çok altında kurar |
@@ -224,7 +224,7 @@ yuvarlanmayı işler (aşağıda).
    Sonra durum sınırları uygulanır: pitch ∈ [−35°, +25°], roll ∈ [−70°, +70°].
    Nötr çubukta hedef trim açısıdır (+6°): planör eller serbest en iyi süzülüşe yakın uçar.
 2. **Hücum açısı ve stall (B):** `aoa = clamp(pitchDeg − gammaDeg, −12°, +25°)`; `aoaDeg` alanına yazılır.
-   `stalled = nextStalled(stalled, aoa, v)`: giriş `aoa > 15° veya v < 17.8`, çıkış `aoa < 12° ve v > 19.5`.
+   `stalled = nextStalled(stalled, aoa, v)`: giriş `aoa > 15° veya v < 17.8`, çıkış `aoa ≤ 12° ve v ≥ 19.5`.
    Girişte ilk alt adımda bayrak `true` olur ve burun düşürme aynı alt adımda adım sıralaması hiç değişmeden uygulanır:
    bu adımda `pitchDeg −= 25°/s·dt` ve kanat düşmesi `rollDeg += (rollDeg ≥ 0 ? +1 : −1) · 12°/s·dt`
    uygulanır (rastgelelik yok; testler deterministik), ardından durum sınırları bir kez daha kırpılır.
@@ -527,7 +527,7 @@ Yaklaşma rehberi yardım metninde yazar: hedef hız 80–90 km/h, sink < 1.5 m/
    sink 3.5 → "Çok sert iniş"; roll 20° → "Yatışla temas"; pitch −12° → "Burunla temas"; eğim 20° → "Eğimli zemine iniş".
    İki ihlal birlikteyken (örn. yatış + eğim) öncelik tablosuna göre tek sebep döner.
 8. **İniş yuvarlanması:** `landed` sonrası hız söner, girdiler konumu değiştirmez, istatistikler artmaz, pitch/roll sıfıra döner, uçak zemin + 0.6 m'de kalır.
-9. **Sınır:** durum `x=3890`, heading doğu ile 60 adımda `x === 3900` ve `outOfBounds === true`; heading batıya çevrilip 120 adımda `x < 3600` ve `outOfBounds === false`; aynı sınır z için de sınanır.
+9. **Sınır:** durum `x=3890`, heading doğu ile 60 adımda `x === 3900` ve `outOfBounds === true`; heading batıya çevrilip 120 adımda batıya hareketin sürdüğü, devam adımlarıyla (toplam ~900 adımda) `x < 3600` ve `outOfBounds === false` olduğu sınanır (120 adım ≈ 50 m yol alır, 300 m gerileme için yetmez); aynı sınır z için de sınanır.
 10. **Deterministik reset:** tohumlu LCG ile üretilmiş 300 adımlık girdi dizisi sonrası reset, `createInitialState(env)` ile bit-bit aynıdır;
     aynı girdi dizisi iki ayrı taze durumda aynı sonucu verir.
 11. **Duraklatma:** `paused` modunda `stepFlight` durumu hiç değiştirmez; `togglePause` yalnızca `flying` ↔ `paused` geçirir,
