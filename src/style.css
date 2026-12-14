@@ -1,0 +1,47 @@
+/* C · Spor Kontrast tokenları (design-proposals/index.html [data-theme="spor"]) */
+:root {
+  --panel: rgba(8, 8, 10, 0.9);
+  --ink: #ffffff;
+  --muted: #a8b3c2;
+  --accent: #ff6b1a;
+  --good: #a3e635;
+  --danger: #f87171;
+  --line: #ff6b1a;
+  --radius: 3px;
+  --font-ui: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-num: system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #111827;
+  font-family: var(--font-ui);
+  color: var(--ink);
+}
+
+#app { position: fixed; inset: 0; }
+#app canvas { display: block; touch-action: none; }
+
+#hud {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  font-variant-numeric: tabular-nums;
+}
+
+#webgl-fallback {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #ffffff;
+  color: #111827;
+  padding: 2rem;
+  text-align: center;
+}
+#webgl-fallback[hidden] { display: none; }
