@@ -136,7 +136,7 @@ Ortak gereksinim: masaüstü klavye (dokunmatik uçuş kontrolü MVP dışı). M
 | İlk termal | Spawn'ın 700 m kuzeyi, en güçlülerden (3,2 m/s) | Keşif 60 saniye içinde olmalı (G3) |
 | Ses | MVP dışı, adım 10'da opsiyonel cila | Görsel geri bildirim yeterli; ses MVP'yi geciktirmez |
 | Gölge | Gölge haritası yok; blob gölge var | Performans + iniş algısı dengesi |
-| Görsel dil | Kullanıcı seçimi sonrası bu tabloya yazılır (öneriler: `design-proposals/index.html`) | HUD adımına (PLAN.md adım 6) girmeden önce seçilir; palet/tipografi tokenları `style.css` değişkenlerine dökülür |
+| Görsel dil | C · Spor Kontrast (kullanıcı seçimi, 2026-12-14): antrasit panel + turuncu (`#ff6b1a`) aksan, kalın italik rakamlar, köşeli paneller. Öneri maketi: `design-proposals/index.html` | HUD adımında (PLAN.md adım 6) palet/tipografi tokenları `style.css` değişkenlerine dökülür; sahne maketteki düz SVG değil, Three.js ile gerçek zamanlı 3D arazi ve planör modelidir |
 
 ## 9. Kapsam
 
