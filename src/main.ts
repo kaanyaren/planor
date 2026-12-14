@@ -1,1 +1,359 @@
-export {};
+import * as THREE from 'three';
+import { THERMALS, createInitialState, stepFlight, togglePause } from './flightModel';
+import type { Env, FlightState, Input } from './flightModel';
+import { createWorld } from './world';
+import type { WorldHandle } from './world';
+import { createHud } from './hud';
+import type { CameraMode, HudHandle } from './hud';
+
+// Pitch yönü: false = stick mantığı (S/↓ çekme = burun yukarı). İşaret çevirme yalnızca buradadır (AGENTS.md #4).
+const INVERT_PITCH = false;
+
+// --- Sabitler (PLAN.md bölüm 4, 8, 9) ---
+const MAX_FRAME_DT_S = 0.033; // 33 ms kırpma
+const MAX_PHYSICS_STEP_S = 1 / 60;
+const CONTEXT_LOST_TEXT = 'WebGL bağlamı kaybedildi. Lütfen sayfayı yenileyin.';
+
+const CHASE_DEFAULT_DIST_M = 14;
+const CHASE_MIN_DIST_M = 8;
+const CHASE_MAX_DIST_M = 25;
+const CHASE_HEIGHT_M = 3;
+const CHASE_TAU_S = 0.15;
+const LOOK_AHEAD_M = 12;
+
+const ORBIT_MIN_DIST_M = 5;
+const ORBIT_MAX_DIST_M = 60;
+const ORBIT_MIN_ELEV_RAD = (-10 * Math.PI) / 180;
+const ORBIT_MAX_ELEV_RAD = (80 * Math.PI) / 180;
+
+const DRAG_DECAY_TAU_S = 0.4;
+const DRAG_RAD_PER_PX = 0.005;
+const DRAG_PITCH_LIMIT_RAD = ORBIT_MAX_ELEV_RAD;
+const GROUND_CLEARANCE_M = 1.5;
+
+const WHEEL_LINE_PX = 16; // deltaMode 1 (satır)
+const WHEEL_PAGE_PX = 800; // deltaMode 2 (sayfa)
+const WHEEL_M_PER_UNIT = 0.02;
+const WHEEL_MAX_STEP_M = 4;
+
+const DEG_TO_RAD = Math.PI / 180;
+
+const FLIGHT_CODES: ReadonlySet<string> = new Set([
+  'KeyW', 'KeyA', 'KeyS', 'KeyD',
+  'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
+  'KeyQ', 'KeyE',
+]);
+const PREVENT_DEFAULT_CODES: ReadonlySet<string> = new Set([
+  ...FLIGHT_CODES, 'KeyR', 'KeyP', 'KeyC', 'KeyM',
+]);
+
+// Ses Wave 4A'da bağlanacak: buraya createAudio() atanır, çağrı noktaları hazırdır.
+interface AudioHandleLike {
+  setFlight(state: FlightState): void;
+  toggleMute(): boolean;
+}
+const audio: AudioHandleLike | null = null;
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
+}
+
+// Küre tanımı (takip + serbest aynı): cam = target + dist*(cos(el)*sin(az), sin(el), cos(el)*cos(az)).
+// Tersi: az = atan2(dx, dz), el = asin(dy/dist). Başlangıçta hud yardım için kendi KeyH dinleyicisini kurar; main H'ye dokunmaz.
+function boot(): void {
+  const app = document.getElementById('app');
+  const hudRoot = document.getElementById('hud');
+  const fallbackEl = document.getElementById('webgl-fallback');
+  if (!app || !hudRoot || !fallbackEl) return;
+  const fallbackTextEl = fallbackEl.querySelector('p') ?? fallbackEl;
+
+  let world: WorldHandle;
+  try {
+    world = createWorld(app);
+  } catch {
+    fallbackEl.hidden = false;
+    return;
+  }
+
+  world.setSize(app.clientWidth, app.clientHeight);
+  const env: Env = { terrainAt: world.terrainAt, thermals: THERMALS };
+  let state: FlightState = createInitialState(env);
+  const hud: HudHandle = createHud(hudRoot);
+  const camera = world.camera;
+  const canvas = world.renderer.domElement;
+
+  // --- Kamera durumu ---
+  let cameraMode: CameraMode = 'chase';
+  let chaseDistM = CHASE_DEFAULT_DIST_M;
+  let dragYawOffsetRad = 0;
+  let dragPitchOffsetRad = 0;
+  let orbitAzimuthRad = 0;
+  let orbitElevationRad = 0;
+  let orbitDistM = CHASE_DEFAULT_DIST_M;
+
+  const camTarget = new THREE.Vector3();
+  const gliderVec = new THREE.Vector3();
+
+  function clampAboveGround(pos: THREE.Vector3): void {
+    const groundY = env.terrainAt(pos.x, pos.z).y;
+    pos.y = Math.max(pos.y, groundY + GROUND_CLEARANCE_M);
+  }
+
+  function spherePoint(target: THREE.Vector3, azimuthRad: number, elevationRad: number, distM: number): void {
+    const cosEl = Math.cos(elevationRad);
+    camTarget.set(
+      target.x + distM * cosEl * Math.sin(azimuthRad),
+      target.y + distM * Math.sin(elevationRad),
+      target.z + distM * cosEl * Math.cos(azimuthRad),
+    );
+  }
+
+  function gliderPosVec(): THREE.Vector3 {
+    return gliderVec.set(state.pos.x, state.pos.y, state.pos.z);
+  }
+
+  // Mevcut kamera konumundan serbest yörünge küresini türetir (C geçişinde sıçrama olmaz).
+  function deriveOrbitFromCamera(): void {
+    const dx = camera.position.x - state.pos.x;
+    const dy = camera.position.y - state.pos.y;
+    const dz = camera.position.z - state.pos.z;
+    const len = Math.hypot(dx, dy, dz);
+    if (len <= 0) return;
+    orbitDistM = clamp(len, ORBIT_MIN_DIST_M, ORBIT_MAX_DIST_M);
+    orbitElevationRad = clamp(Math.asin(clamp(dy / len, -1, 1)), ORBIT_MIN_ELEV_RAD, ORBIT_MAX_ELEV_RAD);
+    orbitAzimuthRad = Math.atan2(dx, dz);
+  }
+
+  function applyLookAt(): void {
+    if (cameraMode === 'orbit') {
+      camera.lookAt(state.pos.x, state.pos.y, state.pos.z);
+    } else {
+      const h = state.headingDeg * DEG_TO_RAD;
+      camera.lookAt(
+        state.pos.x + Math.sin(h) * LOOK_AHEAD_M,
+        state.pos.y,
+        state.pos.z - Math.cos(h) * LOOK_AHEAD_M,
+      );
+    }
+  }
+
+  // Anında oturt (boot + R reset): takip varsayılanı, sonra orbit küresi bu konumdan türetilir.
+  function snapCamera(): void {
+    dragYawOffsetRad = 0;
+    dragPitchOffsetRad = 0;
+    chaseDistM = CHASE_DEFAULT_DIST_M;
+    const headingRad = state.headingDeg * DEG_TO_RAD;
+    // Taban azim -heading: offset -(sin h, -cos h) yönündedir (planörün arkası); atan2(x,z) tanımıyla tutarlı.
+    const az = -headingRad;
+    const el = Math.asin(CHASE_HEIGHT_M / chaseDistM);
+    spherePoint(gliderPosVec(), az, el, chaseDistM);
+    clampAboveGround(camTarget);
+    camera.position.copy(camTarget);
+    clampAboveGround(camera.position);
+    deriveOrbitFromCamera();
+    applyLookAt();
+  }
+
+  function updateCamera(dt: number): void {
+    if (cameraMode === 'chase') {
+      if (activePointerId === null && dt > 0) {
+        const decay = Math.exp(-dt / DRAG_DECAY_TAU_S);
+        dragYawOffsetRad *= decay;
+        dragPitchOffsetRad *= decay;
+      }
+      const az = -state.headingDeg * DEG_TO_RAD + dragYawOffsetRad;
+      const baseEl = Math.asin(CHASE_HEIGHT_M / chaseDistM);
+      const el = clamp(baseEl + dragPitchOffsetRad, ORBIT_MIN_ELEV_RAD, ORBIT_MAX_ELEV_RAD);
+      spherePoint(gliderPosVec(), az, el, chaseDistM);
+      clampAboveGround(camTarget);
+      const k = 1 - Math.exp(-dt / CHASE_TAU_S);
+      camera.position.lerp(camTarget, k);
+    } else {
+      spherePoint(gliderPosVec(), orbitAzimuthRad, orbitElevationRad, orbitDistM);
+      clampAboveGround(camTarget);
+      camera.position.copy(camTarget);
+    }
+    clampAboveGround(camera.position);
+    applyLookAt();
+  }
+
+  snapCamera();
+
+  // --- Girdi durumu ---
+  const keys = new Set<string>();
+  let activePointerId: number | null = null;
+  let lastPointerX = 0;
+  let lastPointerY = 0;
+  let lastTimeMs = performance.now();
+
+  function computeInput(): Input {
+    let pitch = 0;
+    if (keys.has('KeyS') || keys.has('ArrowDown')) pitch += 1;
+    if (keys.has('KeyW') || keys.has('ArrowUp')) pitch -= 1;
+    if (INVERT_PITCH) pitch = -pitch;
+    const roll = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0);
+    const yaw = (keys.has('KeyE') ? 1 : 0) - (keys.has('KeyQ') ? 1 : 0);
+    return { pitch: clamp(pitch, -1, 1), roll: clamp(roll, -1, 1), yaw: clamp(yaw, -1, 1) };
+  }
+
+  function resetFlight(): void {
+    state = createInitialState(env); // tuş kümesine dokunulmaz; basılı tuşlar canlı kalır
+    hud.reset();
+    snapCamera();
+    lastTimeMs = performance.now();
+  }
+
+  function endDrag(): void {
+    if (activePointerId === null) return;
+    const id = activePointerId;
+    activePointerId = null;
+    try {
+      canvas.releasePointerCapture(id);
+    } catch {
+      // capture zaten bırakılmış olabilir
+    }
+  }
+
+  function clearInputAndAutoPause(): void {
+    keys.clear();
+    endDrag();
+    if (state.mode === 'flying') togglePause(state);
+  }
+
+  function toggleCameraMode(): void {
+    if (cameraMode === 'chase') {
+      cameraMode = 'orbit';
+      deriveOrbitFromCamera();
+    } else {
+      cameraMode = 'chase';
+      dragYawOffsetRad = 0;
+      dragPitchOffsetRad = 0;
+    }
+    applyLookAt();
+  }
+
+  const ac = new AbortController();
+  const signal = ac.signal;
+
+  window.addEventListener('keydown', (e: KeyboardEvent) => {
+    if (e.repeat) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (PREVENT_DEFAULT_CODES.has(e.code)) e.preventDefault();
+    if (FLIGHT_CODES.has(e.code)) {
+      hud.dismissHelpOnFlightInput();
+      keys.add(e.code);
+      return;
+    }
+    if (e.code === 'KeyR') resetFlight();
+    else if (e.code === 'KeyP') {
+      const before = state.mode;
+      togglePause(state);
+      if (before === 'paused' && state.mode === 'flying') lastTimeMs = performance.now();
+    } else if (e.code === 'KeyC') toggleCameraMode();
+    else if (e.code === 'KeyM') audio?.toggleMute();
+  }, { signal });
+
+  window.addEventListener('keyup', (e: KeyboardEvent) => {
+    keys.delete(e.code);
+  }, { signal });
+
+  window.addEventListener('blur', () => {
+    clearInputAndAutoPause();
+  }, { signal });
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) clearInputAndAutoPause();
+    else lastTimeMs = performance.now();
+  }, { signal });
+
+  canvas.addEventListener('pointerdown', (e: PointerEvent) => {
+    if (activePointerId !== null) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    activePointerId = e.pointerId;
+    lastPointerX = e.clientX;
+    lastPointerY = e.clientY;
+    try {
+      canvas.setPointerCapture(e.pointerId);
+    } catch {
+      // capture desteklenmiyorsa sürükleme yine de izlenir
+    }
+  }, { signal });
+
+  canvas.addEventListener('pointermove', (e: PointerEvent) => {
+    if (activePointerId !== e.pointerId) return;
+    const dx = e.clientX - lastPointerX;
+    const dy = e.clientY - lastPointerY;
+    lastPointerX = e.clientX;
+    lastPointerY = e.clientY;
+    if (cameraMode === 'chase') {
+      dragYawOffsetRad -= dx * DRAG_RAD_PER_PX;
+      dragPitchOffsetRad = clamp(dragPitchOffsetRad - dy * DRAG_RAD_PER_PX, -DRAG_PITCH_LIMIT_RAD, DRAG_PITCH_LIMIT_RAD);
+    } else {
+      orbitAzimuthRad -= dx * DRAG_RAD_PER_PX;
+      orbitElevationRad = clamp(orbitElevationRad - dy * DRAG_RAD_PER_PX, ORBIT_MIN_ELEV_RAD, ORBIT_MAX_ELEV_RAD);
+    }
+  }, { signal });
+
+  const onDragEnd = (e: PointerEvent): void => {
+    if (activePointerId === e.pointerId) activePointerId = null;
+  };
+  canvas.addEventListener('pointerup', onDragEnd, { signal });
+  canvas.addEventListener('pointercancel', onDragEnd, { signal });
+  canvas.addEventListener('lostpointercapture', onDragEnd, { signal });
+
+  canvas.addEventListener('wheel', (e: WheelEvent) => {
+    e.preventDefault();
+    const unitPx = e.deltaMode === 1 ? WHEEL_LINE_PX : e.deltaMode === 2 ? WHEEL_PAGE_PX : 1;
+    const stepM = clamp(e.deltaY * unitPx * WHEEL_M_PER_UNIT, -WHEEL_MAX_STEP_M, WHEEL_MAX_STEP_M);
+    if (cameraMode === 'chase') chaseDistM = clamp(chaseDistM + stepM, CHASE_MIN_DIST_M, CHASE_MAX_DIST_M);
+    else orbitDistM = clamp(orbitDistM + stepM, ORBIT_MIN_DIST_M, ORBIT_MAX_DIST_M);
+  }, { passive: false, signal });
+
+  canvas.addEventListener('webglcontextlost', (e: Event) => {
+    e.preventDefault();
+    fallbackTextEl.textContent = CONTEXT_LOST_TEXT;
+    fallbackEl.hidden = false;
+  }, { signal });
+
+  canvas.addEventListener('webglcontextrestored', () => {
+    fallbackEl.hidden = true;
+    console.info('WebGL bağlamı geri yüklendi. Görüntü gelmezse sayfayı yenileyin.');
+  }, { signal });
+
+  // Tek boyut kaynağı: ResizeObserver (#app). Pencere resize dinlenmez.
+  const resizeObserver = new ResizeObserver(() => {
+    const w = app.clientWidth;
+    const h = app.clientHeight;
+    if (w <= 0 || h <= 0) return;
+    world.setSize(w, h);
+  });
+  resizeObserver.observe(app);
+
+  // --- Ana döngü ---
+  let rafId = 0;
+  function frame(nowMs: number): void {
+    rafId = requestAnimationFrame(frame);
+    const dt = clamp((nowMs - lastTimeMs) / 1000, 0, MAX_FRAME_DT_S);
+    lastTimeMs = nowMs;
+    const input = computeInput();
+    if (dt > 0 && state.mode !== 'paused') {
+      const n = Math.ceil(dt / MAX_PHYSICS_STEP_S);
+      const h = dt / n;
+      for (let i = 0; i < n; i += 1) stepFlight(state, input, h, env);
+    }
+    world.syncGlider(state, input, dt);
+    updateCamera(dt);
+    world.renderer.render(world.scene, camera);
+    hud.update(state, dt, cameraMode);
+    audio?.setFlight(state);
+  }
+  rafId = requestAnimationFrame(frame);
+
+  import.meta.hot?.dispose(() => {
+    ac.abort();
+    cancelAnimationFrame(rafId);
+    resizeObserver.disconnect();
+  });
+}
+
+boot();
