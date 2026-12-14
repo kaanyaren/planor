@@ -249,6 +249,7 @@ export function stepFlight(state: FlightState, input: Input, dt: number, env: En
     const result = classifyTouchdown(state, ground);
     if (result.mode === 'landed') {
       state.mode = 'landed';
+      state.thermalLift = 0;
     } else {
       state.mode = 'crashed';
       state.crashReason = result.reason;

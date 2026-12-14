@@ -38,6 +38,7 @@ const TEXT = {
     ['R', 'Uçuşu sıfırla'],
     ['P', 'Duraklat / devam'],
     ['C', 'Kamera modu'],
+    ['M', 'Sesi aç/kapat'],
     ['H', 'Yardım kartı'],
     ['Fare sürükle', 'Bakış yönü'],
     ['Tekerlek', 'Kamera mesafesi'],
@@ -58,6 +59,7 @@ const CAMERA_TRANSITION_S = 1.5;
 const SPEED_WARN_KMH = 75;
 const THERMAL_LABEL_MIN = 0.3;
 const GLIDE_MAX_SINK_ABS = -0.1; // varioAero bu değerin altındaysa (daha negatifse) süzülüş gösterilir
+let helpKeyAbort: AbortController | null = null;
 
 function formatDuration(totalS: number): string {
   const s = Math.max(0, Math.floor(Number.isFinite(totalS) ? totalS : 0));
@@ -225,11 +227,13 @@ export function createHud(root: HTMLElement): HudHandle {
   }
 
   // H tuşu arayüzde yoktur (dondurulan imza); hud kendi dinleyicisiyle açar/kapatır.
+  helpKeyAbort?.abort();
+  helpKeyAbort = new AbortController();
   window.addEventListener('keydown', (e: KeyboardEvent) => {
     if (e.code === 'KeyH' && !e.altKey && !e.ctrlKey && !e.metaKey && !e.repeat) {
       setHelp(!helpOpen);
     }
-  });
+  }, { signal: helpKeyAbort.signal });
 
   function update(state: FlightState, dt: number, cameraMode: CameraMode): void {
     const dtOk = Number.isFinite(dt) && dt > 0 ? dt : 0;
@@ -258,7 +262,7 @@ export function createHud(root: HTMLElement): HudHandle {
     }
     const dispVario = Math.round(varioBuf * 10) / 10;
     setText(varioArrow, terminal ? '–' : dispVario < 0 ? '▼' : '▲');
-    setText(varioVal, `${dispVario < 0 ? '−' : '+'}${oneFmt.format(Math.abs(dispVario))}`);
+    setText(varioVal, terminal ? oneFmt.format(0) : `${dispVario < 0 ? '−' : '+'}${oneFmt.format(Math.abs(dispVario))}`);
     const nextVarioColor = terminal ? '' : dispVario > 0 ? 'good' : dispVario < 0 ? 'danger' : '';
     if (nextVarioColor !== varioColor) {
       varioColor = nextVarioColor;

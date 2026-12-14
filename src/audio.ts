@@ -89,7 +89,7 @@ export function createAudio(): AudioHandle {
       }
       buildGraph(ctx);
     }
-    if (ctx.state === 'suspended') void ctx.resume();
+    if (ctx.state === 'suspended' || ctx.state === 'interrupted') void ctx.resume();
   }
 
   function setFlight(state: FlightState): void {

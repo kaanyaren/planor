@@ -165,12 +165,12 @@ function boot(): void {
       clampAboveGround(camTarget);
       const k = 1 - Math.exp(-dt / CHASE_TAU_S);
       camera.position.lerp(camTarget, k);
+      clampAboveGround(camera.position);
     } else {
       spherePoint(gliderPosVec(), orbitAzimuthRad, orbitElevationRad, orbitDistM);
       clampAboveGround(camTarget);
       camera.position.copy(camTarget);
     }
-    clampAboveGround(camera.position);
     applyLookAt();
   }
 
@@ -198,6 +198,14 @@ function boot(): void {
     hud.reset();
     snapCamera();
     lastTimeMs = performance.now();
+  }
+
+  // test/debug kancası: ?debug=1 ile etkin; getState arrow'u güncel state referansını döndürür.
+  if (new URLSearchParams(location.search).get('debug') === '1') {
+    (window as Window & { __planor?: { getState: () => FlightState; reset: () => void } }).__planor = {
+      getState: () => state,
+      reset: resetFlight,
+    };
   }
 
   function endDrag(): void {

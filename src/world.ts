@@ -20,6 +20,14 @@ const PLAIN_BLEND_RADIUS_M = 500;
 const SLOPE_SAMPLE_M = 5;
 const TREE_SEED = 20261215;
 
+// Arazi renk eşikleri: yükseklik/eğim kırılımları (buildTerrainMesh).
+const ROCK_HEIGHT_M = 350;
+const ROCK_HEIGHT_BAND_M = 250;
+const ROCK_SLOPE_DEG = 14;
+const ROCK_SLOPE_BAND_DEG = 16;
+const SNOW_LINE_M = 750;
+const SNOW_BAND_M = 220;
+
 // Gökyüzü/ışık (PLAN.md §6): ufuk rengi sisle birebir aynı; güneş güneybatıda, alçak-orta yükseklikte.
 const HORIZON_COLOR_HEX = 0x87b5d6;
 const ZENITH_COLOR_HEX = 0x2b5ea6;
@@ -190,7 +198,7 @@ function terrainAt(x: number, z: number): { y: number; slopeDeg: number } {
 
 // --- Arazi detay dokusu (runtime canvas; dış asset yok) ---
 
-// 256×256, tohumlu 3 oktav değer gürültüsü → 170-255 gri benek. Vertex renkleriyle çarpılır;
+// 256×256, tohumlu 3 oktav değer gürültüsü → 205-255 gri benek. Vertex renkleriyle çarpılır;
 // temel ton açık olduğu için arazi koyulaşmaz, mesafe solması mipmaps ile düşer.
 function buildTerrainDetailTexture(maxAnisotropy: number): THREE.CanvasTexture {
   const size = 256;
@@ -231,7 +239,7 @@ function buildTerrainDetailTexture(maxAnisotropy: number): THREE.CanvasTexture {
         const bottom = values[y1 * cells + x0] + (values[y1 * cells + x1] - values[y1 * cells + x0]) * sx;
         noise += amplitude * (top + (bottom - top) * sy);
       }
-      const v = Math.round(170 + clamp01(noise) * 85);
+      const v = Math.round(205 + clamp01(noise) * 50);
       const p = (y * size + x) * 4;
       image.data[p] = v;
       image.data[p + 1] = v;
@@ -282,18 +290,18 @@ function buildTerrainMesh(detailMap: THREE.Texture): THREE.Mesh {
       const slopeDeg = (Math.atan(Math.hypot(dhdx, dhdz)) * 180) / Math.PI;
 
       color.copy(grass);
-      color.lerp(rock, smoothstep01((h - 350) / 250) * 0.65);
-      color.lerp(rock, smoothstep01((slopeDeg - 14) / 16));
-      color.lerp(snow, smoothstep01((h - 750) / 220));
+      color.lerp(rock, smoothstep01((h - ROCK_HEIGHT_M) / ROCK_HEIGHT_BAND_M) * 0.65);
+      color.lerp(rock, smoothstep01((slopeDeg - ROCK_SLOPE_DEG) / ROCK_SLOPE_BAND_DEG));
+      color.lerp(snow, smoothstep01((h - SNOW_LINE_M) / SNOW_BAND_M));
       color.lerp(dryGrass, plainFactorAt(Math.hypot(x, z)) * 0.85);
 
       colors[index * 3] = color.r;
       colors[index * 3 + 1] = color.g;
       colors[index * 3 + 2] = color.b;
 
-      // Detay dokusu tekrarı UV'ye işli: 120 tile tüm arazide (texture.repeat = 1).
-      uvs[index * 2] = (ix / GRID_N) * 120;
-      uvs[index * 2 + 1] = (iz / GRID_N) * 120;
+      // Detay dokusu tekrarı UV'ye işli: 180 tile tüm arazide (texture.repeat = 1).
+      uvs[index * 2] = (ix / GRID_N) * 180;
+      uvs[index * 2 + 1] = (iz / GRID_N) * 180;
     }
   }
 
@@ -583,7 +591,7 @@ function buildTrees(scene: THREE.Scene): void {
     trunks.setMatrixAt(placed, matrix);
     matrix.compose(position.set(x, rootY + (2.2 + 3.25) * scale, z), quaternion, scaleVec);
     canopies.setMatrixAt(placed, matrix);
-    color.setHSL(0.27 + rng() * 0.05, 0.45, 0.3 + rng() * 0.14);
+    color.setHSL(0.27 + rng() * 0.05, 0.55, 0.16 + rng() * 0.11);
     canopies.setColorAt(placed, color);
     placed++;
   }
@@ -688,9 +696,19 @@ export function createWorld(container: HTMLElement): WorldHandle {
 
   const blobGeometry = new THREE.CircleGeometry(5, 32);
   blobGeometry.rotateX(-Math.PI / 2);
+  const blobCanvas = document.createElement('canvas');
+  blobCanvas.width = 128;
+  blobCanvas.height = 128;
+  const blobCtx = blobCanvas.getContext('2d');
+  if (!blobCtx) throw new Error('Blob gölge dokusu için 2D canvas bağlamı gerekli.');
+  const blobGradient = blobCtx.createRadialGradient(64, 64, 0, 64, 64, 64);
+  blobGradient.addColorStop(0, 'rgba(0,0,0,0.85)');
+  blobGradient.addColorStop(1, 'rgba(0,0,0,0)');
+  blobCtx.fillStyle = blobGradient;
+  blobCtx.fillRect(0, 0, 128, 128);
   const blobShadow = new THREE.Mesh(
     blobGeometry,
-    new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.35, depthWrite: false }),
+    new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(blobCanvas), transparent: true, opacity: 0.35, depthWrite: false }),
   );
   blobShadow.renderOrder = 1;
   blobShadow.position.set(0, groundAtOrigin + 0.4, 0);
@@ -747,7 +765,7 @@ export function createWorld(container: HTMLElement): WorldHandle {
     const aglM = Math.max(0, state.pos.y - groundY);
     const blobFactor = clamp01(1 - aglM / 250);
     blobShadow.material.opacity = 0.4 * blobFactor;
-    blobShadow.scale.setScalar(0.7 + 0.9 * blobFactor);
+    blobShadow.scale.setScalar(0.55 + 0.55 * blobFactor);
     blobShadow.visible = blobFactor > 0;
   }
 

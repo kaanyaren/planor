@@ -261,6 +261,7 @@ describe('test 7 — zemin geçişleri (classifyTouchdown)', () => {
     expect(ok.mode).toBe('landed');
     expect(ok.pos.y).toBe(CONFIG.contactOffsetM);
     expect(ok.crashReason).toBeNull();
+    expect(ok.thermalLift).toBe(0);
 
     const firm = nearGround(2.2);
     stepFlight(firm, NEUTRAL, DT, flatEnv);
