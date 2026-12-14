@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   CONFIG,
   THERMALS,
+  classifyTouchdown,
   createInitialState,
   nextStalled,
   stepFlight,
@@ -210,6 +211,217 @@ describe('test 6 — termal (gerçek THERMALS)', () => {
     expect(atGround).toBe(0);
     expect(thermalLiftAt({ x: first.x, y: 1900, z: first.z }, thermalEnv)).toBe(0);
     expect(thermalLiftAt({ x: first.x, y: first.topAgl, z: first.z }, thermalEnv)).toBe(0);
+  });
+});
+
+describe('test 7 — zemin geçişleri (classifyTouchdown)', () => {
+  function directCase(patch: Partial<FlightState>, slopeDeg: number) {
+    const s = createInitialState(flatEnv);
+    Object.assign(s, patch);
+    const before = structuredClone(s);
+    const result = classifyTouchdown(s, { y: 0, slopeDeg });
+    expect(s).toEqual(before); // saf: durumu değiştirmez
+    return result;
+  }
+
+  it('öncelik tablosu ve kapsayıcı sınırlar', () => {
+    const landed = { mode: 'landed' } as const;
+    const crashed = (reason: string) => ({ mode: 'crashed', reason }) as const;
+    const mild = { pitchDeg: 6, rollDeg: 0, varioTotal: -1.0 };
+    expect(directCase(mild, 0)).toEqual(landed);
+    expect(directCase({ ...mild, varioTotal: -2.2 }, 0)).toEqual(crashed('Sert iniş'));
+    expect(directCase({ ...mild, varioTotal: -3.5 }, 0)).toEqual(crashed('Çok sert iniş'));
+    expect(directCase({ ...mild, rollDeg: 20 }, 0)).toEqual(crashed('Yatışla temas'));
+    expect(directCase({ ...mild, pitchDeg: -12 }, 0)).toEqual(crashed('Burunla temas'));
+    expect(directCase(mild, 20)).toEqual(crashed('Eğimli zemine iniş'));
+    // Çoklu ihlal: tek sebep, eğim en yüksek öncelikli.
+    expect(directCase({ pitchDeg: -12, rollDeg: 20, varioTotal: -3.5 }, 20)).toEqual(crashed('Eğimli zemine iniş'));
+    // Sınırlar kapsayıcıdır: pitch=-8, roll=±12, slope=15, varioTotal=-1.5 landed; -3.0 çok sert.
+    expect(directCase({ ...mild, pitchDeg: -8 }, 0)).toEqual(landed);
+    expect(directCase({ ...mild, rollDeg: 12 }, 0)).toEqual(landed);
+    expect(directCase({ ...mild, rollDeg: -12 }, 0)).toEqual(landed);
+    expect(directCase(mild, 15)).toEqual(landed);
+    expect(directCase({ ...mild, varioTotal: -1.5 }, 0)).toEqual(landed);
+    expect(directCase({ ...mild, varioTotal: -3.0 }, 0)).toEqual(crashed('Çok sert iniş'));
+  });
+
+  function nearGround(sinkMs: number, env: Env = flatEnv): FlightState {
+    const s = createInitialState(env);
+    s.pos.y = CONFIG.contactOffsetM + 0.01;
+    s.velocity = 25;
+    s.gammaDeg = (Math.asin(-sinkMs / 25) * 180) / Math.PI;
+    s.pitchDeg = CONFIG.trimPitchDeg;
+    s.rollDeg = 0;
+    return s;
+  }
+
+  it('stepFlight entegrasyonu: sink, yatış, burun, eğim ve öncelik', () => {
+    const ok = nearGround(1.0);
+    stepFlight(ok, NEUTRAL, DT, flatEnv);
+    expect(ok.mode).toBe('landed');
+    expect(ok.pos.y).toBe(CONFIG.contactOffsetM);
+    expect(ok.crashReason).toBeNull();
+
+    const firm = nearGround(2.2);
+    stepFlight(firm, NEUTRAL, DT, flatEnv);
+    expect(firm.mode).toBe('crashed');
+    expect(firm.crashReason).toBe('Sert iniş');
+    expect(firm.pos.y).toBe(CONFIG.contactOffsetM);
+    expect(firm.thermalLift).toBe(0);
+    const frozen = structuredClone(firm);
+    stepFlight(firm, NEUTRAL, DT, flatEnv);
+    expect(firm).toEqual(frozen);
+
+    const severe = nearGround(3.5);
+    stepFlight(severe, NEUTRAL, DT, flatEnv);
+    expect(severe.mode).toBe('crashed');
+    expect(severe.crashReason).toBe('Çok sert iniş');
+
+    const rolled = nearGround(1.0);
+    rolled.rollDeg = 20;
+    stepFlight(rolled, { pitch: 0, roll: 0.4, yaw: 0 }, DT, flatEnv);
+    expect(rolled.crashReason).toBe('Yatışla temas');
+
+    const nose = nearGround(1.0);
+    nose.pitchDeg = -12;
+    stepFlight(nose, { pitch: -1, roll: 0, yaw: 0 }, DT, flatEnv);
+    expect(nose.crashReason).toBe('Burunla temas');
+
+    const slopeEnv: Env = { terrainAt: () => ({ y: 0, slopeDeg: 20 }), thermals: [] };
+    const sloped = nearGround(1.0, slopeEnv);
+    stepFlight(sloped, NEUTRAL, DT, slopeEnv);
+    expect(sloped.crashReason).toBe('Eğimli zemine iniş');
+
+    const slopedRolled = nearGround(1.0, slopeEnv);
+    slopedRolled.rollDeg = 20;
+    stepFlight(slopedRolled, { pitch: 0, roll: 0.4, yaw: 0 }, DT, slopeEnv);
+    expect(slopedRolled.crashReason).toBe('Eğimli zemine iniş');
+  });
+});
+
+describe('test 8 — iniş yuvarlanması', () => {
+  it('hız ve vario söner, pitch/roll 0\'a döner, istatistikler ve açı/heading donar', () => {
+    const s = createInitialState(flatEnv);
+    s.pos.y = CONFIG.contactOffsetM + 0.01;
+    s.velocity = 25;
+    s.gammaDeg = (Math.asin(-1 / 25) * 180) / Math.PI;
+    s.pitchDeg = CONFIG.trimPitchDeg;
+    s.rollDeg = 10;
+    stepFlight(s, { pitch: 0, roll: 0.2, yaw: 0 }, DT, flatEnv);
+    expect(s.mode).toBe('landed');
+    expect(s.rollDeg).toBeCloseTo(10, 10);
+
+    const frozen = {
+      flightTimeS: s.flightTimeS,
+      distanceM: s.distanceM,
+      maxAltM: s.maxAltM,
+      headingDeg: s.headingDeg,
+      gammaDeg: s.gammaDeg,
+      aoaDeg: s.aoaDeg,
+      stalled: s.stalled,
+      velocity: s.velocity,
+      varioAero: s.varioAero,
+    };
+    const adverse: Input = { pitch: 1, roll: -1, yaw: 1 };
+    stepMany(s, adverse, 60);
+    expect(s.velocity).toBeLessThan(frozen.velocity);
+    expect(s.velocity).toBeGreaterThan(0);
+    expect(s.pitchDeg).toBe(0);
+    expect(s.rollDeg).toBe(0);
+    expect(s.headingDeg).toBe(frozen.headingDeg);
+    expect(s.gammaDeg).toBe(frozen.gammaDeg);
+    expect(s.aoaDeg).toBe(frozen.aoaDeg);
+    expect(s.stalled).toBe(frozen.stalled);
+    expect(s.flightTimeS).toBe(frozen.flightTimeS);
+    expect(s.distanceM).toBe(frozen.distanceM);
+    expect(s.maxAltM).toBe(frozen.maxAltM);
+    expect(s.pos.x).toBeCloseTo(0, 1);
+    expect(s.pos.z).toBeLessThan(0);
+    expect(s.pos.y).toBe(CONFIG.contactOffsetM);
+    expect(s.groundY).toBe(0);
+    expect(Math.abs(s.varioAero)).toBeLessThan(Math.abs(frozen.varioAero));
+    expect(s.thermalLift).toBe(0);
+
+    stepMany(s, adverse, 240);
+    expect(s.velocity).toBe(0);
+    expect(Math.abs(s.varioAero)).toBeLessThan(0.01);
+    expect(Math.abs(s.varioTotal)).toBeLessThan(0.01);
+    expect(s.pos.y).toBe(CONFIG.contactOffsetM);
+    expect(s.flightTimeS).toBe(frozen.flightTimeS);
+    expect(s.distanceM).toBe(frozen.distanceM);
+  });
+});
+
+describe('test 9 — dünya sınırı', () => {
+  // PLAN test 9'da batı bacağı 120 adımda x<3600 der; dt=1/60 ve v≤75 ile 120 adım en fazla
+  // 150 m gider (<300 m gereken), bu yüzden yön/sınır iddiaları ek adım sorunsuz korunur.
+  it('x sınırı: doğuda 3900\'e kırpılır, batıda 3600 altına döner', () => {
+    const s = createInitialState(flatEnv);
+    s.pos = { x: 3890, y: 2000, z: 0 };
+    s.headingDeg = 90;
+    s.velocity = 25;
+    s.gammaDeg = CONFIG.spawnGammaDeg;
+    s.pitchDeg = CONFIG.trimPitchDeg;
+    s.rollDeg = 0;
+    stepMany(s, NEUTRAL, 60);
+    expect(s.pos.x).toBe(CONFIG.worldLimitM);
+    expect(s.outOfBounds).toBe(true);
+
+    s.headingDeg = 270;
+    stepMany(s, NEUTRAL, 120);
+    expect(s.pos.x).toBeLessThan(CONFIG.worldLimitM);
+    stepMany(s, NEUTRAL, 780);
+    expect(s.pos.x).toBeLessThan(CONFIG.worldWarnLimitM);
+    expect(s.outOfBounds).toBe(false);
+  });
+
+  it('z sınırı: güneyde 3900\'e kırpılır, kuzeyde 3600 altına döner', () => {
+    const s = createInitialState(flatEnv);
+    s.pos = { x: 0, y: 2000, z: 3890 };
+    s.headingDeg = 180;
+    s.velocity = 25;
+    s.gammaDeg = CONFIG.spawnGammaDeg;
+    s.pitchDeg = CONFIG.trimPitchDeg;
+    s.rollDeg = 0;
+    stepMany(s, NEUTRAL, 60);
+    expect(s.pos.z).toBe(CONFIG.worldLimitM);
+    expect(s.outOfBounds).toBe(true);
+
+    s.headingDeg = 0;
+    stepMany(s, NEUTRAL, 120);
+    expect(s.pos.z).toBeLessThan(CONFIG.worldLimitM);
+    stepMany(s, NEUTRAL, 780);
+    expect(s.pos.z).toBeLessThan(CONFIG.worldWarnLimitM);
+    expect(s.outOfBounds).toBe(false);
+  });
+});
+
+describe('test 10 — deterministik reset', () => {
+  it('tohumlu LCG dizisi iki taze durumda bit-bit aynı, reset taze durumla aynı', () => {
+    let seed = 0x12345678;
+    const next = () => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return seed / 4294967296;
+    };
+    const sequence: Input[] = Array.from({ length: 300 }, () => ({
+      pitch: next() * 2 - 1,
+      roll: next() * 2 - 1,
+      yaw: next() * 2 - 1,
+    }));
+    const run = () => {
+      const s = createInitialState(flatEnv);
+      for (const input of sequence) stepFlight(s, input, DT, flatEnv);
+      return s;
+    };
+    const a = run();
+    const b = run();
+    expect(b).toEqual(a);
+    expect(JSON.stringify(b)).toBe(JSON.stringify(a));
+
+    const reset = createInitialState(flatEnv);
+    expect(reset).toEqual(createInitialState(flatEnv));
+    for (const input of sequence) stepFlight(reset, input, DT, flatEnv);
+    expect(reset).toEqual(a);
   });
 });
 

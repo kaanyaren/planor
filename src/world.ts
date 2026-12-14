@@ -34,6 +34,11 @@ function clamp01(value: number): number {
   return Math.min(1, Math.max(0, value));
 }
 
+// Kontrol girdisi kırpma: [-1, 1] dışı kırpılır, sonlu değilse 0.
+function clampControlInput(value: number): number {
+  return Number.isFinite(value) ? Math.min(1, Math.max(-1, value)) : 0;
+}
+
 function smoothstep01(value: number): number {
   const t = clamp01(value);
   return t * t * (3 - 2 * t);
@@ -341,7 +346,9 @@ function buildGlider(): GliderRig {
   canopy.position.set(0, fuselageY + 0.32, -1.15);
   group.add(canopy);
 
-  // Kanat: iki yarı kanat, ~3° dihedral; +6° trim ile uyumlu sabit hücum eğimi (rotation.x).
+  // Kanat: iki yarı kanat, ~3° dihedral; sabit +6° trim hücumu (PLAN.md §7 notu):
+  // +rotation.x, -Z'ye bakan ön kenarı yukarı kaldırır. Grup pitch'inden ayrı
+  // sabit ofsettir; tutum açısıyla çift sayılmaz.
   const incidenceRad = THREE.MathUtils.degToRad(6);
   const dihedralRad = THREE.MathUtils.degToRad(3);
   const makeWingHalf = (side: 1 | -1): { wingGroup: THREE.Group; aileronPivot: THREE.Group } => {
@@ -445,23 +452,56 @@ export function createWorld(container: HTMLElement): WorldHandle {
   blobShadow.position.set(0, groundAtOrigin + 0.4, 0);
   scene.add(blobShadow);
 
-  const gliderRig = buildGlider(); // pivot referansları Wave 2B'de syncGlider'dan döndürülecek
+  const gliderRig = buildGlider(); // pivot referansları syncGlider tarafından sürülür
   gliderRig.group.position.set(0, groundAtOrigin + 1, 0);
   scene.add(gliderRig.group);
 
   const blobNormal = new THREE.Vector3();
   const upY = new THREE.Vector3(0, 1, 0);
 
+  // Kontrol yüzeyi yumuşatma durumu (τ = 0.08 s lerp; bkz. PLAN.md §7).
+  let smoothedPitchRad = 0;
+  let smoothedRollRad = 0;
+  let smoothedYawRad = 0;
+
   function syncGlider(state: FlightState, input: Input, dt: number): void {
-    void input;
-    void dt;
     gliderRig.group.position.set(state.pos.x, state.pos.y, state.pos.z);
+
+    // Euler işaret tablosu PLAN.md §7 ile birebir (grup rotation.order 'YXZ').
+    const headingRad = THREE.MathUtils.degToRad(state.headingDeg);
+    const pitchRad = THREE.MathUtils.degToRad(state.pitchDeg);
+    const rollRad = THREE.MathUtils.degToRad(state.rollDeg);
+    gliderRig.group.rotation.y = -headingRad;
+    gliderRig.group.rotation.x = pitchRad;
+    gliderRig.group.rotation.z = -rollRad;
+
+    // Menteşe eksenleri: elevator/kanatçık geometrisi +Z'ye (art kenar) uzanır;
+    // rotation.x negatifse art kenar yukarı kalkar. Dümen +Z uzanımıyla
+    // rotation.y pozitifte +X'e (sağa) sapar. Pivotlar bu eksenlerle kuruldu.
+    const surfaceFactor =
+      Number.isFinite(dt) && dt > 0 ? 1 - Math.exp(-dt / 0.08) : 0;
+    const surfaceMaxRad = THREE.MathUtils.degToRad(20);
+    smoothedPitchRad += (clampControlInput(input.pitch) * surfaceMaxRad - smoothedPitchRad) * surfaceFactor;
+    smoothedRollRad += (clampControlInput(input.roll) * surfaceMaxRad - smoothedRollRad) * surfaceFactor;
+    smoothedYawRad += (clampControlInput(input.yaw) * surfaceMaxRad - smoothedYawRad) * surfaceFactor;
+    gliderRig.elevatorPivot.rotation.x = -smoothedPitchRad;
+    gliderRig.aileronRightPivot.rotation.x = -smoothedRollRad;
+    gliderRig.aileronLeftPivot.rotation.x = smoothedRollRad;
+    gliderRig.rudderPivot.rotation.y = smoothedYawRad;
 
     const groundY = heightAt(state.pos.x, state.pos.z);
     const { dhdx, dhdz } = gradientAt(state.pos.x, state.pos.z);
     blobShadow.position.set(state.pos.x, groundY + 0.4, state.pos.z);
     blobNormal.set(-dhdx, 1, -dhdz).normalize();
     blobShadow.quaternion.setFromUnitVectors(upY, blobNormal);
+
+    // Blob gölge AGL ölçeği (PLAN.md §6): 250 m üstünde opaklık 0; alçaldıkça
+    // koyulaşır ve büyür. AGL negatifse 0 sayılır.
+    const aglM = Math.max(0, state.pos.y - groundY);
+    const blobFactor = clamp01(1 - aglM / 250);
+    blobShadow.material.opacity = 0.4 * blobFactor;
+    blobShadow.scale.setScalar(0.7 + 0.9 * blobFactor);
+    blobShadow.visible = blobFactor > 0;
   }
 
   function setSize(width: number, height: number): void {

@@ -47,6 +47,7 @@ const TEXT = {
   pauseHint: 'Devam etmek için P tuşuna basın',
   landedTitle: 'Yumuşak iniş',
   crashedTitle: 'Çarpma',
+  crashedReasonFallback: 'Sebep belirtilmedi',
   resultHint: 'R ile tekrar uç',
   touchBadge: 'Bu simülatör klavye gerektirir',
 } as const;
@@ -235,7 +236,7 @@ export function createHud(root: HTMLElement): HudHandle {
     const flying = state.mode === 'flying';
     const terminal = state.mode === 'landed' || state.mode === 'crashed';
 
-    // Hız: km/h tam sayı; <75 kehribar, stall kırmızı (yalnızca flying — terminal bastırması Wave 2C).
+    // Hız: km/h tam sayı; <75 kehribar, stall kırmızı (yalnızca flying; terminalde uyarı sınıfı yok).
     const kmh = state.velocity * 3.6;
     setText(speedVal, intFmt.format(Math.round(kmh)));
     const nextSpeedColor = flying && state.stalled ? 'danger' : flying && kmh < SPEED_WARN_KMH ? 'warn' : '';
@@ -249,23 +250,24 @@ export function createHud(root: HTMLElement): HudHandle {
     setText(aglVal, intFmt.format(Math.max(0, Math.round(state.pos.y - state.groundY))));
     setText(mslVal, intFmt.format(Math.round(state.pos.y)));
 
-    // Vario: τ=0.25 s yumuşatma; geçersiz dt faktörü 0 yapar.
+    // Vario: τ=0.25 s yumuşatma; geçersiz dt faktörü 0 yapar. Terminalde hedef 0: tampon 0'a söner.
+    const varioTarget = terminal ? 0 : state.varioTotal;
     const factor = dtOk > 0 ? 1 - Math.exp(-dtOk / VARIO_TAU_S) : 0;
-    if (factor > 0 && Number.isFinite(state.varioTotal)) {
-      varioBuf += (state.varioTotal - varioBuf) * factor;
+    if (factor > 0 && Number.isFinite(varioTarget)) {
+      varioBuf += (varioTarget - varioBuf) * factor;
     }
     const dispVario = Math.round(varioBuf * 10) / 10;
-    setText(varioArrow, dispVario < 0 ? '▼' : '▲');
+    setText(varioArrow, terminal ? '–' : dispVario < 0 ? '▼' : '▲');
     setText(varioVal, `${dispVario < 0 ? '−' : '+'}${oneFmt.format(Math.abs(dispVario))}`);
-    const nextVarioColor = dispVario > 0 ? 'good' : dispVario < 0 ? 'danger' : '';
+    const nextVarioColor = terminal ? '' : dispVario > 0 ? 'good' : dispVario < 0 ? 'danger' : '';
     if (nextVarioColor !== varioColor) {
       varioColor = nextVarioColor;
       varioBig.classList.toggle('is-good', varioColor === 'good');
       varioBig.classList.toggle('is-danger', varioColor === 'danger');
     }
-    // TERMAL etiketi ve süzülüş oranı terminal modlarda gösterilmez (Wave 2C bastırması).
-    setHidden(thermalChip, terminal || !(state.thermalLift > THERMAL_LABEL_MIN));
-    const showGlide = !terminal && state.thermalLift < THERMAL_LABEL_MIN && state.varioAero < GLIDE_MAX_SINK_ABS;
+    // TERMAL etiketi ve süzülüş oranı yalnızca flying'de gösterilir.
+    setHidden(thermalChip, !flying || !(state.thermalLift > THERMAL_LABEL_MIN));
+    const showGlide = flying && state.thermalLift < THERMAL_LABEL_MIN && state.varioAero < GLIDE_MAX_SINK_ABS;
     setHidden(glideRow, !showGlide);
     if (showGlide) {
       const vh = state.velocity * Math.cos((state.gammaDeg * Math.PI) / 180);
@@ -315,7 +317,7 @@ export function createHud(root: HTMLElement): HudHandle {
     setHidden(resultCard, !showResult);
     if (showResult) {
       setText(resultTitle, state.mode === 'landed' ? TEXT.landedTitle : TEXT.crashedTitle);
-      const reason = state.mode === 'crashed' && state.crashReason ? state.crashReason : '';
+      const reason = state.mode === 'crashed' ? state.crashReason || TEXT.crashedReasonFallback : '';
       setText(crashReasonEl, reason);
       setHidden(crashReasonEl, reason.length === 0);
     }
@@ -327,8 +329,13 @@ export function createHud(root: HTMLElement): HudHandle {
     prevCameraMode = null;
     speedColor = '';
     varioColor = '';
+    speedBig.classList.remove('is-warn', 'is-danger');
+    varioBig.classList.remove('is-good', 'is-danger');
+    setHidden(pauseCard, true);
+    setHidden(resultCard, true);
+    setHidden(cameraTransition, true);
     textCache.clear();
-    // Yardım kartının açıklığı değişmez; kart görünürlükleri sonraki update'te yeniden türetilir.
+    // Yardım kartının açıklığı değişmez; diğer kart görünümleri sonraki update'te yeniden türetilir.
   }
 
   function dismissHelpOnFlightInput(): void {

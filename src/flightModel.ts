@@ -75,6 +75,7 @@ export const CONFIG = {
   thermalGroundFadeM: 10,
   rolloutTauS: 0.7,
   rolloutStopSpeedMs: 0.1,
+  rolloutLevelRateDegS: 30,
   contactOffsetM: 0.6,
   yawInputRateDegS: 6,
   minSpeedForCalcMs: 5,
@@ -134,8 +135,26 @@ export function createInitialState(env: Env): FlightState {
 export function stepFlight(state: FlightState, input: Input, dt: number, env: Env): FlightState {
   if (!Number.isFinite(dt) || dt <= 0) return state;
   if (state.mode === 'paused' || state.mode === 'crashed') return state;
-  // Wave 2A: landed yuvarlanması bu birimde yok; landed'da da no-op.
-  if (state.mode === 'landed') return state;
+  if (state.mode === 'landed') {
+    // Yuvarlanma: hava kuvveti yok, girdiler yoksayılır; istatistikler donar.
+    const decay = Math.exp(-dt / CONFIG.rolloutTauS);
+    state.velocity *= decay;
+    if (state.velocity < CONFIG.rolloutStopSpeedMs) state.velocity = 0;
+    const headingRad = state.headingDeg * DEG_TO_RAD;
+    state.pos.x = clamp(state.pos.x + Math.sin(headingRad) * state.velocity * dt, -CONFIG.worldLimitM, CONFIG.worldLimitM);
+    state.pos.z = clamp(state.pos.z - Math.cos(headingRad) * state.velocity * dt, -CONFIG.worldLimitM, CONFIG.worldLimitM);
+    state.outOfBounds = Math.abs(state.pos.x) > CONFIG.worldWarnLimitM || Math.abs(state.pos.z) > CONFIG.worldWarnLimitM;
+    const ground = env.terrainAt(state.pos.x, state.pos.z);
+    state.groundY = ground.y;
+    state.pos.y = ground.y + CONFIG.contactOffsetM;
+    const levelStep = CONFIG.rolloutLevelRateDegS * dt;
+    state.pitchDeg += clamp(-state.pitchDeg, -levelStep, levelStep);
+    state.rollDeg += clamp(-state.rollDeg, -levelStep, levelStep);
+    state.varioAero *= decay;
+    state.varioTotal *= decay;
+    state.thermalLift = 0;
+    return state;
+  }
 
   const pitchInput = sanitizeInput(input.pitch);
   const rollInput = sanitizeInput(input.roll);
@@ -222,10 +241,20 @@ export function stepFlight(state: FlightState, input: Input, dt: number, env: En
   state.distanceM += vh * dt;
   state.maxAltM = Math.max(state.maxAltM, state.pos.y);
 
-  // 10. Zemin (J). Wave 2A: classifyTouchdown ile temas geçişleri eklenecek.
+  // 10. Zemin (J): temas oturur, tek karar fonksiyonuna göre mod geçer.
   const ground = env.terrainAt(state.pos.x, state.pos.z);
   state.groundY = ground.y;
-  state.pos.y = Math.max(state.pos.y, ground.y + CONFIG.contactOffsetM);
+  if (state.pos.y <= ground.y + CONFIG.contactOffsetM) {
+    state.pos.y = ground.y + CONFIG.contactOffsetM;
+    const result = classifyTouchdown(state, ground);
+    if (result.mode === 'landed') {
+      state.mode = 'landed';
+    } else {
+      state.mode = 'crashed';
+      state.crashReason = result.reason;
+      state.thermalLift = 0; // varioAero/varioTotal bu alt adımdaki değerle donar
+    }
+  }
   return state;
 }
 
@@ -245,9 +274,12 @@ export function classifyTouchdown(
   state: FlightState,
   ground: { y: number; slopeDeg: number },
 ): { mode: 'landed' } | { mode: 'crashed'; reason: string } {
-  void state; void ground;
-  // Wave 2A
-  throw new Error('not implemented');
+  if (ground.slopeDeg > CONFIG.landingMaxSlopeDeg) return { mode: 'crashed', reason: 'Eğimli zemine iniş' };
+  if (Math.abs(state.rollDeg) > CONFIG.landingMaxRollDeg) return { mode: 'crashed', reason: 'Yatışla temas' };
+  if (state.pitchDeg < CONFIG.landingMinPitchDeg) return { mode: 'crashed', reason: 'Burunla temas' };
+  if (state.varioTotal <= -CONFIG.severeSinkMs) return { mode: 'crashed', reason: 'Çok sert iniş' };
+  if (state.varioTotal < -CONFIG.landingMaxSinkMs) return { mode: 'crashed', reason: 'Sert iniş' };
+  return { mode: 'landed' };
 }
 
 export function thermalLiftAt(pos: { x: number; y: number; z: number }, env: Env): number {
