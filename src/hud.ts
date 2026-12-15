@@ -4,7 +4,7 @@ import type { FlightState } from './flightModel';
 export type CameraMode = 'chase' | 'orbit';
 
 export interface HudHandle {
-  update(state: FlightState, dt: number, cameraMode: CameraMode): void; // vario yumuşatması dt ile; değişmeyen metni yazmaz
+  update(state: FlightState, dt: number, cameraMode: CameraMode, fps: number): void; // vario yumuşatması dt ile; değişmeyen metni yazmaz
   reset(): void; // vario tamponu + kart durumu sıfırlanır; yardım kartının açıklığı DEĞİŞMEZ
   dismissHelpOnFlightInput(): void; // ilk uçuş girdisinde yardım kartını kapatır (kapalıysa hiçbir şey yapmaz)
 }
@@ -28,6 +28,7 @@ const TEXT = {
   boundary: 'BÖLGE SINIRI — geri dön',
   cameraChase: 'Kamera: Takip',
   cameraOrbit: 'Kamera: Serbest',
+  fpsUnit: 'FPS',
   timeLabel: 'Süre',
   distanceLabel: 'Mesafe',
   maxAltLabel: 'Azami irtifa',
@@ -112,6 +113,8 @@ export function createHud(root: HTMLElement): HudHandle {
   const cameraTransition = make('div', 'hud-camera-transition hud-no-click', '');
   cameraTransition.hidden = true;
   cameraTransition.setAttribute('aria-hidden', 'true');
+  const fpsLabel = make('div', 'hud-fps hud-no-click', '— FPS');
+  fpsLabel.setAttribute('aria-hidden', 'true');
 
   const speedPanel = make('div', 'hud-panel hud-speed hud-no-click');
   speedPanel.setAttribute('aria-hidden', 'true');
@@ -212,7 +215,7 @@ export function createHud(root: HTMLElement): HudHandle {
   resultCard.append(resultTitle, crashReasonEl, resultStats, make('p', 'hud-card-hint', TEXT.resultHint));
 
   root.append(
-    compass, thermalNav, cameraLabel, cameraTransition, statsPanel, speedPanel, altPanel,
+    compass, thermalNav, cameraLabel, cameraTransition, fpsLabel, statsPanel, speedPanel, altPanel,
     varioPanel, warnings, touchBadge, helpCard, pauseCard, resultCard,
   );
 
@@ -251,10 +254,13 @@ export function createHud(root: HTMLElement): HudHandle {
     }
   }, { signal: helpKeyAbort.signal });
 
-  function update(state: FlightState, dt: number, cameraMode: CameraMode): void {
+  function update(state: FlightState, dt: number, cameraMode: CameraMode, fps: number): void {
     const dtOk = Number.isFinite(dt) && dt > 0 ? dt : 0;
     const flying = state.mode === 'flying';
     const terminal = state.mode === 'landed' || state.mode === 'crashed';
+
+    // FPS: main ham kare aralığından yumuşatılmış değeri verir; HUD yalnız gösterir.
+    setText(fpsLabel, `${Number.isFinite(fps) && fps > 0 ? Math.round(fps) : 0} ${TEXT.fpsUnit}`);
 
     // Hız: km/h tam sayı; <75 kehribar, stall kırmızı (yalnızca flying; terminalde uyarı sınıfı yok).
     const kmh = state.velocity * 3.6;

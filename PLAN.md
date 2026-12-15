@@ -355,22 +355,64 @@ bit-bit aynı olmalıdır (test 10).
   Sahil bulvarı `z≈-2250`; Meydan çekirdeği `(0,-1400)` civarı; Maraş Caddesi GD diyagonal; Tanjant güney
   kuşak yolu; Değirmendere vadisi GB yolu; kuzey-güney bağlantıları ~700 m aralıkla. Zağnos/Değirmendere
   vadi yeşil hatları; eski şehir iki vadi arası üçgen plato + güneyde kale hissi.
-- **Landmark ve özel alanlar:** liman kuzeydoğu (`x 950..1650`, `z -2550..-2250`); havalimanı pisti doğu
-  kıyısında doğu-batı (`x 2000..3350`, `z -2580..-2380`) + terminal; Şenol Güneş Stadyumu batı kıyısı
-  `(-2350,-1950)`; Ayasofya batı `(-1150,-1850)`; Atatürk Köşkü GD tepesi `(1150,950)`; Boztepe güney
-  tepesi seyir/çay bahçesi. İniş ovası merkezi `r<220` m plaza/park olarak açık kalır; spawn/iniş davranışı
-  ve arazi düzleştirme yarıçapı değişmez.
-- **Binalar:** tek `InstancedMesh` kutu geometri, hedef ~2800 bina (≤~35k üçgen, 1 draw call), tohumlu
-  `mulberry32`; yükseklik çekirdekte 12-30 m, kenarlarda 6-12 m; footprint 14-28 m. Bina tabanı
-  `heightAt`'e ~2-3 m gömülür (eğimde uçan bina olmaması için). Dışarıda bırakılır: deniz/plaj (`h<3`),
-  eğim ≥14°, `h>200` m, yol koridorları, pist, liman, stadyum, plaza `r<220` m. Termal merkezleri
-  dışlanmaz; binalar termalin içinden geçebilir (yalnızca görsel).
+- **Landmark ve özel alanlar:** liman kuzeydoğu daraltılmış (`x 600..1250`, `z -2550..-2250`; pist uzatması
+  limanla çakışmasın diye batıya kaydırıldı); havalimanı doğu kıyısında doğu-batı, gerçek TZX oranına
+  yaklaştırılmış pist 2000×60 m (`x 1400..3400`, merkez `z=-2520`, oran 33:1; gerçek 2640×45 m'nin
+  bu dokudaki ölçeklendirilmiş karşılığı — 45 m dokuda işaretleri eritir, 60 m koridor okunabilir kalır) + omuzlar yan başına
+  7,5 m + iki uçta 60 m SWY; yükseklik alanında tüm havalimanı kompleksi tek dikdörtgen 3 m kotlu
+  düz plato + 500 m yumuşak geçiş (mesh ve `terrainAt` birlikte düzleşir); Şenol Güneş Stadyumu batı
+  kıyısı `(-2350,-1950)`; Ayasofya batı `(-1150,-1850)`; Atatürk Köşkü GD tepesi `(1150,950)`;
+  Boztepe güney tepesi seyir/çay bahçesi. İniş ovası merkezi `r<220` m plaza/park olarak açık kalır;
+  spawn/iniş davranışı ve arazi düzleştirme yarıçapı değişmez.
+- **Havalimanı işaretleme (ICAO Annex 14 / FAA, doku ölçeğine uyarlanmış):** pist asfaltı 2000×60 m +
+  kenar çizgileri 3 m; merkez çizgisi stripe 36 m / boşluk 24 m / genişlik 3 m; eşik çizgileri iki uçta
+  8 adet × 4 m genişlik + 4 m aralık, boy 45 m, eşiğe 6 m kala; aiming point barları 45×9 m, iç
+  aralık 22 m, eşikten 300 m; TDZ barları 22,5×4 m, 150 m adımlarla 1-2-3 grupları; pist numaraları
+  "11" (batı eşiği) / "29" (doğu eşiği) ~30 m yükseklikte canvas metni. Paralel taksiyolu C pist
+  merkezinden 165 m güneyde (`z≈-2355`), genişlik 23 m, sarı merkez çizgisi; bağlantılar A/B/D/E
+  90°, 23 m; apron taksiyolu güneyinde ~950×120 m açık beton, terminal apron güney kenarında.
+  Taksi yolu/apron/pist dokuda boyanır, plato üstünde üçgen maliyeti sıfırdır.
+- **Binalar (archetype seti):** tek kutu yerine üç gövde archetype'ı, her biri ayrı `InstancedMesh`
+  (toplam 3 draw call): A1 azkatlı (1-3 kat, nominal footprint 12 m), A2 orta apartman (4-6 kat,
+  nominal 18 m), A3 yüksek (7-10 kat, nominal 24 m, geri çekmeli üst kütle — iç içe iki kutu, ~24
+  üçgen). Cephe canvas karosu runtime üretilir (1 aks × 1 kat, 3×3 m: koyu pencere + çerçeve + kat
+  bandı gölgesi + balkon korkuluk çizgisi); archetype geometrisinde UV yan yüzlerde aks/kat sayısıyla
+  bake edilir, instance ölçeği nominalden ±%25'i geçmez (pencere gerilmesi ≤%25). Üç karo tonu: açık
+  sıva, bej sıva, gri beton; ton instanceColor ile çarpılır. Çatılar ayrı iki `InstancedMesh`:
+  beşik prizma (6 üçgen, sırt footprint derinliği yönünde, +0,6 m saçak) ve düz çatı quad'ı (2 üçgen,
+  gövde üstüne +0,12 m). Eğimli çatı oranı: A1 ~%70, A2 ~%25, A3 %0. Çatı renkleri instanceColor:
+  kiremit tonları + antrasit + gri. Hedef ~2400 gövde (cap 3000), ~56k şehir üçgeni, şehir draw call'ı
+  6 (3 gövde + 2 çatı + konteyner). Bina tabanı `heightAt`'e ~2,5 m gömülür. Konteynerler ayrı
+  `InstancedMesh` olarak daraltılmış liman rect'ine girer.
+- **Yerleşim (streetfront + dolgu):** binalar yoldan türetilir — her `ROAD_LINES` segmenti parsel
+  cephesi boyunda (mahalleye göre 10-24 m) örneklenir; merkez = nokta ± normal × (yarı genişlik +
+  kaldırım ~2 m + ön bahçe + derinlik/2), rotasyon = segment açısı; cephe adımı bina genişliği +
+  boşluktur, doluluk kapısı bölge yoğunluğunun 2,2 katıdır (adım zaten boşluk içerir). Mevcut lot
+  ızgarası (38 m) ikincil dolgu olarak kalır (olasılık bölge yoğunluğu × çekirdek düşüşü, yol
+  koridoru dışı adaylar; ada içi ikinci sıra çakışma kapısıyla oluşur). Çakışma kapısı: uzamsal hash
+  ile merkez uzaklığı `(max(w,d)·0,48 toplamı) + 2` altındaysa reddet.
+  Vadi şeritleri (`VALLEY_LINES` ±60 m) bina dışı yeşil koridordur. Dışarıda bırakılır: deniz/plaj
+  (kıyı çizgisi kuzeyi + `h<1`), eğim ≥14°, `h>200` m, havalimanı kompleksi rect'i +60 m pay, liman, stadyum, plaza
+  `r<240` m, Ayasofya/Köşk açıklıkları. Mahalle lejyonu (`zoneAt`): çekirdek (Meydan r<700 m)
+  4-7 kat, doluluk 0,95; kale platosu (x −700..700, z −300..650) 2-4 kat, 0,35; sahil bandı
+  (sahil yolu güneyi ilk sıra) 5-9 kat; Çömlekçi (x 800..1600) 3-5 kat geniş blok; Sanayi/
+  Değirmendere koridoru 2-6 kat geniş parsel; doğu KTÜ-Pelitli (x 1600..2600) 4-8 kat; Yomra
+  (x>2600) sahilde 6-12 kat rezidans, iç kesim 3-5; batı (x<−1500) 3-6 kat, kırsalda 1-3; güney
+  yamaç 2-5 kat. Kat × 3 m = yükseklik; archetype kata göre seçilir.
+- **Zemin detay katmanı:** arazi malzemesine `onBeforeCompile` ile ikinci doku çarpımı — 256²
+  tohumlu value-noise gren tile'ı (`MirroredRepeatWrapping`, ~44 m tile), `vMapUv * 180` ile
+  örneklenir, 150→500 m mesafede soldurulur (`vViewPosition` uzunluğu). Üçgen/draw call değişmez,
+  fragment başına +1 sample. Yol boyamasında kademe: kaldırım açık bandı (asfalt altına +8 m açık
+  çizgi) → asfalt `#43454B` → merkez çizgisi. Bina tabanlarına instanced AO quad'ı (radyal sprite,
+  footprint + gölge yönü kayması ≈ yükseklik × 0,2, eğim gradyanına hizalı, eğim ≥8°'de atlanır):
+  2 üçgen/bina, +1 draw call.
 - **Landmark'lar:** yerinde prosedürel basit geometri (≤~2k üçgen, ~10 draw call): Ayasofya (kutu + yarım
   küre kubbe + ince silindir minare), Atatürk Köşkü (beyaz kutu + çatı), stadyum (elips silindir gövde +
-  yeşil saha kutusu), havalimanı terminali (uzun beyaz kutu), Boztepe küçük pavilyon/terası. Liman
-  konteynerleri bina `InstancedMesh`'ine renkli alçak kutular olarak girer.
+  yeşil saha kutusu), havalimanı terminali (apron güney kenarında uzun beyaz kutu), Boztepe küçük
+  pavilyon/terası. Liman konteynerleri ayrı `InstancedMesh`'tedir.
 - **Bilinen tavan:** şehir görseldir, bina çarpışması yok — alçakta bina içinden geçme görseli kabul
-  edilir; fizik yalnızca `terrainAt`'tedir (bölüm 11).
+  edilir; fizik yalnızca `terrainAt`'tedir (bölüm 11). Cephe karosu ±%25 gerilir; L-taban ve çatı
+  kalabalığı (baca/depo) ikinci aşamadır.
 
 ### Termal kolonları
 
@@ -578,18 +620,23 @@ Yaklaşma rehberi yardım metninde yazar: hedef hız 80–90 km/h, sink < 1.5 m/
 
 | Kalem | Hedef |
 |---|---|
-| FPS | 60 (orta seviye laptop) (ölçüldü: 60,1 fps preview build) |
+| FPS | 60 (orta seviye laptop) (ölçüldü: 60,1 fps preview build); hedef korunur — çözünürlük geometri yerine tek dokuda + instancing ile üretilir |
 | Arazi üçgeni | ≤ 150k (256×256 = 131k) |
 | Planör (~3,8k üçgen) + termal silindirleri/halkaları + instanced puff'lar (kümülüs + spiral) | ≤ 9k üçgen |
-
-Planör üçgen hesabı (yaklaşık, sayarak): gövde lathe 14 aralık × 20 segment × 2 = 560; airfoil loft halkası 17 nokta (LE tek + 7 üst + TE üst/alt ayrı + 7 alt) → istasyon aralığı başına 34 üçgen, iki uç kapağı 34 üçgen: iç kanat 2×(2 aralık+kapak)=204, dış kanat 2×136=272, turuncu uç 2×102=204, flap 2×68=136, aileron 2×68=136, winglet 2×68=136, fin 68, rudder 68, stabilizatör ve elevator (3 istasyon) 102'şer; sfer/torus/silindir/kutu detaylar (kanopi 342, çerçeveler 320, kök kaportası 168, fin filesi 168, tekerlekler, halkalar, kutular) ~1,8k. Toplam ~3,8k üçgen.
-| Ağaçlar | 3 draw call (gövde + ladin + yapraklı `InstancedMesh`), ~2300 ağaç, ≤ 60k üçgen (açık silindir gövde 5 seg, açık koni ladin 6 seg, icosahedron yapraklı; ~180 küme, tohumlu yerleşim, ovada/termalde/eğimde/plajda/çayda yok) |
+| Binalar | 3 gövde archetype'ı + 2 çatı `InstancedMesh`'i + konteyner + AO quad'ı, ~2400 bina (cap 3000), ~56k üçgen, 7 draw call (tohumlu `mulberry32`); cephe canvas karosu, UV bake |
+| Ağaçlar | 3 draw call (gövde + ladin + yapraklı `InstancedMesh`), ~2300 ağaç, ~≤45k üçgen (azalır; açık silindir gövde 5 seg, açık koni ladin 6 seg, icosahedron yapraklı; ~180 küme, tohumlu yerleşim, ovada/termalde/eğimde/plajda/çayda ve şehir çekirdeği bbox'ında yok; bütçe binalara kayar) |
+| Landmark'lar | ≤~2k üçgen, ~10 draw call (Ayasofya, Atatürk Köşkü, stadyum, havalimanı terminali, Boztepe pavilyonu) |
 | Dekoratif bulutlar | sprite (her biri 2 üçgen, ~25 draw call; termal başına sprite yok, termali kümülüs + spiral işaretler) |
+| Toplam üçgen | ≈ ≤235k (arazi 131k + şehir ~56k + ağaç ~≤45k + landmark ≤2k + planör/termal ≤9k) |
+| Draw call artışı | ~+17 (şehir 7 + landmark'lar ~10) |
+| Zemin dokusu | Tek 2048² (2048×2048) prosedürel canvas doku; 8 km alanı kaplar, 3,9 m/px, tekrar yok; + 256² tekrarlı detail gren tile'ı `onBeforeCompile` ile çarpılır (mesafe solmalı) |
 | Pixel ratio | ≤ 2 (`min(devicePixelRatio, 2)`), anti-aliasing açık |
 | Gölge haritası / post-processing | Yok (blob gölge var) |
 | Arazi üretim süresi | < 500 ms (65k köşe × 4 oktav; açılışta tek seferlik) |
 | Build yolu | `base: './'` — `dist/` herhangi bir alt dizinden sunulabilir |
 | WebGL bağlamı yoksa | Canvas yerine tek cümlelik açıklama metni (beyaz ekran yok) |
+
+Planör üçgen hesabı (yaklaşık, sayarak): gövde lathe 14 aralık × 20 segment × 2 = 560; airfoil loft halkası 17 nokta (LE tek + 7 üst + TE üst/alt ayrı + 7 alt) → istasyon aralığı başına 34 üçgen, iki uç kapağı 34 üçgen: iç kanat 2×(2 aralık+kapak)=204, dış kanat 2×136=272, turuncu uç 2×102=204, flap 2×68=136, aileron 2×68=136, winglet 2×68=136, fin 68, rudder 68, stabilizatör ve elevator (3 istasyon) 102'şer; sfer/torus/silindir/kutu detaylar (kanopi 342, çerçeveler 320, kök kaportası 168, fin filesi 168, tekerlekler, halkalar, kutular) ~1,8k. Toplam ~3,8k üçgen.
 
 ## 10. Ses (opsiyonel cila — adım 10; atlanırsa MVP yine tamdır)
 
@@ -652,6 +699,10 @@ Testler `node` ortamında koşar (jsdom gerekmez), süreler adımla sabitlenir, 
 - Alt+Tab / sekme değişimi: tuş takılı kalmaz, oyun duraklatılır; dönüşte sıçrama olmaz; `landed`/`crashed` sırasında `P` bir şey yapmaz.
 - Pencere boyutu değişimi ve mobil görünümde "klavye gerektirir" rozeti (cihaz emülasyonu ile).
 - 2 dakika kesintisiz uçuşta kare düşüşü yok (performans sekmesi kabaca).
+- Şehir: sahil bulvarından alçak geçişte asfalt yol/bloklar keskin seçilir; doğu kıyısında havalimanı pisti, kuzeydoğuda liman ve batı kıyısında stadyum işaretleri ayırt edilir.
+- Şehir: Meydan çekirdeği ve iniş ovası `r<220` m plaza/park açık kalır; spawn/iniş ovada değişmeden çalışır.
+- Şehir bilinen tavan: şehir görseldir, bina çarpışması yok — alçakta bina içinden geçme görseli kabul edilir; fizik `terrainAt`'tedir.
+- Şehir gerçekçilik: alçak geçişte cephe pencereleri/kat bantları seçilir, eğimli çatılı binalar siluette ayrılır, binalar yol kenarına dizili görünür (ıgara saçılımı yok); pist ince uzun şerit olarak okunur, merkez çizgisi/eşik işaretleri <300 m'de netleşir, taksiyolu + apron ayrılır.
 
 ## 12. Uygulama adımları (sıra ve kabul ölçütleri)
 

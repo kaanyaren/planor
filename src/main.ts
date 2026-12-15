@@ -355,9 +355,15 @@ function boot(): void {
 
   // --- Ana döngü ---
   let rafId = 0;
+  let fpsEma = 0; // ham kare aralığından (kırpılmamış dt) üstel ortalama; HUD göstergesi için
   function frame(nowMs: number): void {
     rafId = requestAnimationFrame(frame);
-    const dt = clamp((nowMs - lastTimeMs) / 1000, 0, MAX_FRAME_DT_S);
+    const rawDtMs = nowMs - lastTimeMs;
+    if (rawDtMs > 0) {
+      const instantFps = 1000 / rawDtMs;
+      fpsEma = fpsEma > 0 ? fpsEma * 0.9 + instantFps * 0.1 : instantFps;
+    }
+    const dt = clamp(rawDtMs / 1000, 0, MAX_FRAME_DT_S);
     lastTimeMs = nowMs;
     const input = computeInput();
     if (dt > 0 && state.mode !== 'paused') {
@@ -368,7 +374,7 @@ function boot(): void {
     world.syncGlider(state, input, dt);
     updateCamera(dt);
     world.renderer.render(world.scene, camera);
-    hud.update(state, dt, cameraMode);
+    hud.update(state, dt, cameraMode, fpsEma);
     audio?.setFlight(state);
   }
   rafId = requestAnimationFrame(frame);
