@@ -330,6 +330,13 @@ function buildTerrainMesh(detailMap: THREE.Texture): THREE.Mesh {
 }
 
 // --- Termal görselleri ---
+// İşaretler fog'u kapatır: silindir + kümülüs + spiral 2-3 km'den de seçilir (sis 2200-7500 m).
+
+const THERMAL_CYLINDER_OPACITY = 0.14;
+const THERMAL_RING_OPACITY = 0.38;
+const THERMAL_RISE_COUNT = 14; // termal başına spiral yükselen puff sayısı
+const THERMAL_RISE_PERIOD_S = 22; // bir puff'ın tabandan tepeye yükselme süresi
+const THERMAL_RISE_TURNS = 3;
 
 const CLOUD_PUFFS = [
   { dx: 0, dz: 0, scale: 1, dy: 0 },
@@ -337,23 +344,44 @@ const CLOUD_PUFFS = [
   { dx: 0.55, dz: -0.1, scale: 0.7, dy: -8 },
   { dx: -0.25, dz: -0.35, scale: 0.55, dy: 18 },
   { dx: 0.3, dz: 0.35, scale: 0.6, dy: 6 },
+  { dx: -0.78, dz: -0.08, scale: 0.5, dy: 4 },
+  { dx: 0.82, dz: 0.22, scale: 0.5, dy: -4 },
+  { dx: 0.05, dz: 0.58, scale: 0.55, dy: 10 },
+  { dx: -0.12, dz: -0.62, scale: 0.5, dy: -10 },
 ] as const;
 
-function buildThermalVisuals(scene: THREE.Scene): void {
+interface ThermalSpiral {
+  x: number;
+  z: number;
+  radius: number;
+  baseY: number;
+  topY: number;
+}
+
+function buildThermalVisuals(scene: THREE.Scene): (dt: number) => void {
   const cylinderMaterial = new THREE.MeshBasicMaterial({
-    color: 0xffffff,
+    color: 0xffd2a0,
     transparent: true,
-    opacity: 0.045,
+    opacity: THERMAL_CYLINDER_OPACITY,
     depthWrite: false,
     side: THREE.DoubleSide,
+    fog: false,
+  });
+  const ringMaterial = new THREE.MeshBasicMaterial({
+    color: 0xffc98a,
+    transparent: true,
+    opacity: THERMAL_RING_OPACITY,
+    depthWrite: false,
+    fog: false,
   });
   const cloudMaterial = new THREE.MeshStandardMaterial({
     color: 0xffffff,
     transparent: true,
-    opacity: 0.85,
+    opacity: 0.92,
     depthWrite: false,
     roughness: 1,
     metalness: 0,
+    fog: false,
   });
   const cloudPuffs = new THREE.InstancedMesh(
     new THREE.SphereGeometry(1, 7, 5),
@@ -367,6 +395,7 @@ function buildThermalVisuals(scene: THREE.Scene): void {
   const puffPosition = new THREE.Vector3();
   const puffScale = new THREE.Vector3();
   let puffIndex = 0;
+  const spirals: ThermalSpiral[] = [];
 
   for (const thermal of THERMALS) {
     const centerGroundY = heightAt(thermal.x, thermal.z);
@@ -396,6 +425,17 @@ function buildThermalVisuals(scene: THREE.Scene): void {
     cylinder.renderOrder = 2;
     scene.add(cylinder);
 
+    // Silindir kenar halkaları (tepede + ortada): uzaktan kolon sınırını çizer.
+    const ringGeometry = new THREE.TorusGeometry(thermal.radius, 2.5, 6, 48);
+    ringGeometry.rotateX(Math.PI / 2);
+    for (const ringY of [topY, centerGroundY + 600]) {
+      const ring = new THREE.Mesh(ringGeometry, ringMaterial);
+      ring.position.set(thermal.x, ringY, thermal.z);
+      ring.renderOrder = 2;
+      scene.add(ring);
+    }
+    spirals.push({ x: thermal.x, z: thermal.z, radius: thermal.radius, baseY, topY });
+
     for (const puff of CLOUD_PUFFS) {
       const puffRadius = thermal.radius * 0.8 * puff.scale;
       puffScale.set(puffRadius, puffRadius * 0.32, puffRadius * 0.75);
@@ -411,6 +451,55 @@ function buildThermalVisuals(scene: THREE.Scene): void {
 
   cloudPuffs.instanceMatrix.needsUpdate = true;
   scene.add(cloudPuffs);
+
+  // Spiral yükselen puff'lar: kolon içinde dönerken tırmanır; zaman world.ts
+  // akümülatöründen gelir, fiziğe zaman/rastgele girmez. Güncelleme tahsissizdir.
+  const riseMaterial = new THREE.MeshBasicMaterial({
+    color: 0xffffff,
+    transparent: true,
+    opacity: 0.55,
+    depthWrite: false,
+    fog: false,
+  });
+  const risingPuffs = new THREE.InstancedMesh(
+    new THREE.SphereGeometry(1, 5, 4),
+    riseMaterial,
+    spirals.length * THERMAL_RISE_COUNT,
+  );
+  risingPuffs.renderOrder = 3;
+  risingPuffs.frustumCulled = false;
+  scene.add(risingPuffs);
+
+  let riseTimeS = 0;
+  function paintRisingPuffs(): void {
+    let index = 0;
+    for (const spiral of spirals) {
+      for (let i = 0; i < THERMAL_RISE_COUNT; i++) {
+        const phase = i / THERMAL_RISE_COUNT;
+        const cycle = (riseTimeS / THERMAL_RISE_PERIOD_S + phase) % 1;
+        const angle = phase * Math.PI * 2 + cycle * THERMAL_RISE_TURNS * Math.PI * 2;
+        const radial = spiral.radius * 0.62 * (1 - 0.25 * cycle);
+        puffPosition.set(
+          spiral.x + Math.cos(angle) * radial,
+          spiral.baseY + cycle * (spiral.topY - spiral.baseY),
+          spiral.z + Math.sin(angle) * radial,
+        );
+        const puffRadius = spiral.radius * 0.15 * (0.35 + 0.65 * Math.sin(Math.PI * cycle));
+        puffScale.set(puffRadius, puffRadius * 0.72, puffRadius);
+        puffMatrix.compose(puffPosition, puffQuaternion, puffScale);
+        risingPuffs.setMatrixAt(index++, puffMatrix);
+      }
+    }
+    risingPuffs.instanceMatrix.needsUpdate = true;
+  }
+  paintRisingPuffs();
+
+  return (dt: number): void => {
+    if (Number.isFinite(dt) && dt > 0) {
+      riseTimeS += dt;
+      paintRisingPuffs();
+    }
+  };
 }
 
 // --- Planör modeli (burnu -Z'ye bakar; hareket Wave 2B) ---
@@ -666,13 +755,8 @@ function buildDecorativeClouds(): THREE.Group {
     group.add(sprite);
   };
 
-  for (const thermal of THERMALS) {
-    for (let i = 0; i < 5; i++) {
-      const angle = rng() * Math.PI * 2;
-      const distance = rng() * 450;
-      addSprite(thermal.x + Math.cos(angle) * distance, thermal.z + Math.sin(angle) * distance);
-    }
-  }
+  // Termal başına sprite yok: termali kümülüs + spiral işaretler; rastgele
+  // dekoratif bulut termal çevresine saçılırsa kolonu yanlış işaretlerdi.
   for (let i = 0; i < 25; i++) {
     const angle = rng() * Math.PI * 2;
     const radius = 3200 * Math.sqrt(rng());
@@ -720,7 +804,7 @@ export function createWorld(container: HTMLElement): WorldHandle {
   buildTrees(scene);
   const cloudGroup = buildDecorativeClouds();
   scene.add(cloudGroup);
-  buildThermalVisuals(scene);
+  const updateThermalVisuals = buildThermalVisuals(scene);
 
   const blobGeometry = new THREE.CircleGeometry(5, 32);
   blobGeometry.rotateX(-Math.PI / 2);
@@ -767,6 +851,7 @@ export function createWorld(container: HTMLElement): WorldHandle {
 
     // Dekoratif bulutlar çok yavaş sürüklenir (sonlu/pozitif dt dışında 0).
     cloudGroup.rotation.y += (Number.isFinite(dt) && dt > 0 ? dt : 0) * 0.002;
+    updateThermalVisuals(dt);
 
     // Menteşe eksenleri: elevator/kanatçık geometrisi +Z'ye (art kenar) uzanır;
     // rotation.x negatifse art kenar yukarı kalkar. Dümen +Z uzanımıyla

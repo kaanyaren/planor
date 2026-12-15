@@ -1,3 +1,4 @@
+import { THERMALS } from './flightModel';
 import type { FlightState } from './flightModel';
 
 export type CameraMode = 'chase' | 'orbit';
@@ -18,6 +19,9 @@ const TEXT = {
   varioLabel: 'Vario',
   varioUnit: 'm/s',
   thermal: 'TERMAL',
+  thermalNavLabel: 'Termal',
+  thermalNavArrow: '↑',
+  thermalNavInside: 'Termalde',
   glideLabel: 'Süzülüş',
   compassLabel: 'Pusula',
   stall: 'STALL',
@@ -43,7 +47,7 @@ const TEXT = {
     ['Fare sürükle', 'Bakış yönü'],
     ['Tekerlek', 'Kamera mesafesi'],
   ] as readonly (readonly [string, string])[],
-  helpGuide: 'Yaklaşma: hedef 80–90 km/h, sink < 1,5 m/s, kanatlar düz, iniş ovada.',
+  helpGuide: 'Yaklaşma: hedef 80–90 km/h, sink < 1,5 m/s, kanatlar düz, iniş ovada. Pusula altındaki termal oku en yakın termal kolonunu gösterir.',
   pauseTitle: 'Duraklatıldı',
   pauseHint: 'Devam etmek için P tuşuna basın',
   landedTitle: 'Yumuşak iniş',
@@ -92,6 +96,15 @@ export function createHud(root: HTMLElement): HudHandle {
   compass.setAttribute('aria-hidden', 'true');
   const compassVal = make('span', 'hud-compass-val');
   compass.append(compassVal);
+
+  // En yakın termal göstergesi: pusulanın altı, ekran merkezi boş kalır.
+  const thermalNav = make('div', 'hud-thermal-nav hud-no-click');
+  thermalNav.setAttribute('aria-hidden', 'true');
+  const thermalNavArrow = make('span', 'hud-thermal-nav-arrow', TEXT.thermalNavArrow);
+  const thermalNavLabel = make('span', 'hud-thermal-nav-label', TEXT.thermalNavLabel);
+  const thermalNavVal = make('span', 'hud-thermal-nav-val');
+  thermalNav.append(thermalNavArrow, thermalNavLabel, thermalNavVal);
+  thermalNav.hidden = true;
 
   const cameraLabel = make('div', 'hud-camera hud-no-click', TEXT.cameraChase);
   cameraLabel.setAttribute('aria-hidden', 'true');
@@ -198,7 +211,7 @@ export function createHud(root: HTMLElement): HudHandle {
   resultCard.append(resultTitle, crashReasonEl, resultStats, make('p', 'hud-card-hint', TEXT.resultHint));
 
   root.append(
-    compass, cameraLabel, cameraTransition, statsPanel, speedPanel, altPanel,
+    compass, thermalNav, cameraLabel, cameraTransition, statsPanel, speedPanel, altPanel,
     varioPanel, warnings, touchBadge, helpCard, pauseCard, resultCard,
   );
 
@@ -220,6 +233,7 @@ export function createHud(root: HTMLElement): HudHandle {
   let helpOpen = true;
   let speedColor = '';
   let varioColor = '';
+  let lastThermalArrowDeg: number | null = null;
 
   function setHelp(open: boolean): void {
     helpOpen = open;
@@ -285,6 +299,39 @@ export function createHud(root: HTMLElement): HudHandle {
     const idx = Math.floor(((heading + 22.5) % 360) / 45);
     setText(compassVal, `${String(deg).padStart(3, '0')}° ${COMPASS_LETTERS[idx]}`);
 
+    // En yakın termal: nispi kerteriz oku (CSS rotate) + mesafe; termal içindeyse
+    // mesafe yerine lift gösterilir. Yalnızca flying'de.
+    setHidden(thermalNav, !flying);
+    if (flying && THERMALS.length > 0) {
+      let nearest = THERMALS[0]!;
+      let nearestDistM = Number.POSITIVE_INFINITY;
+      for (const thermal of THERMALS) {
+        const d = Math.hypot(thermal.x - state.pos.x, thermal.z - state.pos.z);
+        if (d < nearestDistM) {
+          nearestDistM = d;
+          nearest = thermal;
+        }
+      }
+      const dx = nearest.x - state.pos.x;
+      const dz = nearest.z - state.pos.z;
+      const bearingDeg = (Math.atan2(dx, -dz) * 180) / Math.PI;
+      const relDeg = Math.round((((bearingDeg - heading + 540) % 360) - 180));
+      if (relDeg !== lastThermalArrowDeg) {
+        lastThermalArrowDeg = relDeg;
+        thermalNavArrow.style.transform = `rotate(${relDeg}deg)`;
+      }
+      const insideThermal = nearestDistM < nearest.radius && state.thermalLift > THERMAL_LABEL_MIN;
+      setHidden(thermalNavLabel, insideThermal);
+      setText(
+        thermalNavVal,
+        insideThermal
+          ? `${TEXT.thermalNavInside} +${oneFmt.format(state.thermalLift)} ${TEXT.varioUnit}`
+          : nearestDistM < 1000
+            ? `${intFmt.format(Math.round(nearestDistM))} ${TEXT.altitudeUnit}`
+            : `${oneFmt.format(nearestDistM / 1000)} ${TEXT.distanceUnit}`,
+      );
+    }
+
     // Uyarılar.
     setHidden(stallBanner, !(state.stalled && flying));
     setHidden(boundaryBanner, !state.outOfBounds);
@@ -337,6 +384,8 @@ export function createHud(root: HTMLElement): HudHandle {
     varioBig.classList.remove('is-good', 'is-danger');
     setHidden(pauseCard, true);
     setHidden(resultCard, true);
+    setHidden(thermalNav, true);
+    lastThermalArrowDeg = null;
     setHidden(cameraTransition, true);
     textCache.clear();
     // Yardım kartının açıklığı değişmez; diğer kart görünümleri sonraki update'te yeniden türetilir.

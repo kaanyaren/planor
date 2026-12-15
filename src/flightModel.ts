@@ -71,6 +71,7 @@ export const CONFIG = {
   worldLimitM: 3900,
   worldWarnLimitM: 3600,
   thermalMaxTotalLiftMs: 6,
+  thermalFalloffPower: 4,
   thermalEnvelopeFadeM: 400,
   thermalGroundFadeM: 10,
   rolloutTauS: 0.7,
@@ -86,13 +87,15 @@ export const CONFIG = {
 } as const;
 
 // PLAN.md bölüm 6 tablosu (6 kolon), topAgl = 1800 m.
+// Spawn termali (0, -700) belirgin güçlüdür; yarıçaplar ~25° yatışlı
+// dairenin (R ≈ 140 m) tamamını plato içinde tutacak büyüklüktedir.
 export const THERMALS: readonly Thermal[] = [
-  { x: 0, z: -700, radius: 140, maxLift: 3.2, topAgl: 1800 },
-  { x: -1400, z: -1200, radius: 110, maxLift: 2.4, topAgl: 1800 },
-  { x: 1500, z: -900, radius: 130, maxLift: 3.0, topAgl: 1800 },
-  { x: -1800, z: 900, radius: 150, maxLift: 3.6, topAgl: 1800 },
-  { x: 1200, z: 1400, radius: 120, maxLift: 2.6, topAgl: 1800 },
-  { x: 300, z: -1900, radius: 100, maxLift: 2.2, topAgl: 1800 },
+  { x: 0, z: -700, radius: 240, maxLift: 4.8, topAgl: 1800 },
+  { x: -1400, z: -1200, radius: 180, maxLift: 3.6, topAgl: 1800 },
+  { x: 1500, z: -900, radius: 210, maxLift: 4.3, topAgl: 1800 },
+  { x: -1800, z: 900, radius: 240, maxLift: 5.0, topAgl: 1800 },
+  { x: 1200, z: 1400, radius: 195, maxLift: 3.8, topAgl: 1800 },
+  { x: 300, z: -1900, radius: 165, maxLift: 3.2, topAgl: 1800 },
 ];
 
 const DEG_TO_RAD = Math.PI / 180;
@@ -289,7 +292,8 @@ export function thermalLiftAt(pos: { x: number; y: number; z: number }, env: Env
   let total = 0;
   for (const t of env.thermals) {
     const d = Math.hypot(pos.x - t.x, pos.z - t.z);
-    const falloff = Math.exp(-((d / t.radius) ** 2));
+    // Süper-gauss plato: d = 0,5r'de %94, d = r'de %37; dairede ortalama lift korunur.
+    const falloff = Math.exp(-((d / t.radius) ** CONFIG.thermalFalloffPower));
     const upperEnvelope = clamp((t.topAgl - agl) / CONFIG.thermalEnvelopeFadeM, 0, 1);
     const lowerEnvelope = clamp(agl / CONFIG.thermalGroundFadeM, 0, 1);
     total += t.maxLift * falloff * upperEnvelope * lowerEnvelope;

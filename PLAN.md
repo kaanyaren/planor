@@ -194,7 +194,7 @@ crashReason:  string | null   yalnızca 'crashed' modunda dolu (bölüm 5 zemin 
 | Hız v | [0, 75] m/s | Üstünde kırpılır; sürükleme normal dalışta dengeyi çok altında kurar |
 | İniş eşikleri | sink ≤ 1.5 m/s, \|roll\| ≤ 12°, pitch ≥ −8°, eğim ≤ 15° | Sink = −varioTotal |
 | Dünya sınırı | \|x\|, \|z\| ≤ 3900 m | 3600 m üstünde HUD uyarısı |
-| Termal tavanı | 1800 m AGL; toplam katkı ≤ 6 m/s | Üst zarf 1400–1800 m arasında söner (bölüm 6) |
+| Termal tavanı | 1800 m AGL; toplam katkı ≤ 6 m/s | Üst zarf 1400–1800 m arasında söner; yatay falloff süper-gauss `exp(-(d/r)^4)` (bölüm 6) |
 | Yer yuvarlanması sönümü | τ = 0.7 s, v < 0.1 → 0 | Üstel sönüm; ~25 m'de durur |
 | Açısal sınırlar | pitch [−35°, +25°], roll [−70°, +70°], γ [−70°, +45°], α [−12°, +25°] (yalnızca Cl için) | Durum alanları her alt adımda kırpılır |
 
@@ -208,7 +208,8 @@ Tüm bu değerler `CONFIG` nesnesindedir; ayar değişikliği tek yerden yapıl�
 | 50° yatışta dönüş | v ≈ 29 m/s, sink ≈ 1,6 m/s, yaw ≈ 21°/s, yarıçap ≈ 80 m |
 | Tam burun aşağı (hedef −16°) | γ ≈ −22°, 4 s içinde v > 32 m/s, denge ≈ 33 m/s |
 | Tam burun yukarı (hedef +25°) | α > 15° → stall; çubuk geri çekili kaldıkça hız düşer, kurtuluş için çubuk ileri itilir |
-| Spawn termali merkezi (3,2 m/s) + nötr süzülüş | varioTotal ≈ +2,5 m/s |
+| Spawn termali merkezi (4,8 m/s) + nötr süzülüş | varioTotal ≈ +4,0 m/s |
+| Spawn termalinde ~25° yatışla daire (R ≈ 140 m, 60 s) | İrtifa kazancı ≥ 100 m (test 6; plato falloff sayesinde daire ortalaması merkezinkine yakındır) |
 
 Bu değerler bölüm 5'teki denklemlerden analitik olarak türetildi; kod bunlardan belirgin saparsa hata denklemlerdedir.
 
@@ -323,12 +324,12 @@ Veri `flightModel.ts` içindedir (fizik de görsel de aynı listeyi okur); topla
 
 | Merkez (x, z) | yarıçap | maxLift | Not |
 |---|---|---|---|
-| (0, −700) | 140 m | 3.2 m/s | Spawn'ın 700 m kuzeyi; ilk termal öğreticisi |
-| (−1400, −1200) | 110 m | 2.4 m/s | |
-| (1500, −900) | 130 m | 3.0 m/s | |
-| (−1800, 900) | 150 m | 3.6 m/s | |
-| (1200, 1400) | 120 m | 2.6 m/s | |
-| (300, −1900) | 100 m | 2.2 m/s | |
+| (0, −700) | 240 m | 4.8 m/s | Spawn'ın 700 m kuzeyi; belirgin güçlü ilk termal öğreticisi |
+| (−1400, −1200) | 180 m | 3.6 m/s | |
+| (1500, −900) | 210 m | 4.3 m/s | |
+| (−1800, 900) | 240 m | 5.0 m/s | |
+| (1200, 1400) | 195 m | 3.8 m/s | |
+| (300, −1900) | 165 m | 3.2 m/s | |
 
 ```
 thermalLiftAt(pos, env):                       // her kolonun topAgl = 1800
@@ -337,7 +338,7 @@ thermalLiftAt(pos, env):                       // her kolonun topAgl = 1800
   toplam = 0
   for each t in env.thermals:
     d = hypot(pos.x - t.x, pos.z - t.z)
-    falloff = exp(-(d / t.radius)²)
+    falloff = exp(-(d / t.radius)^4)   // süper-gauss plato: d=0,5r'de %94, d=r'de %37 (CONFIG.thermalFalloffPower)
     ustZarf = clamp((t.topAgl - agl) / 400, 0, 1)   // 1400 m AGL'ye kadar tam, 1800 m'de sıfır
     altZarf = clamp(agl / 10, 0, 1)                  // yerden 10 m içinde söner (zeminde asılı kalmayı önler)
     toplam += t.maxLift * falloff * ustZarf * altZarf
@@ -345,9 +346,13 @@ thermalLiftAt(pos, env):                       // her kolonun topAgl = 1800
 ```
 
 Görsel: her kolon için açık silindir (`CylinderGeometry`, yarıçap = kolon yarıçapı; tabanı kolon yarıçapı içindeki
-en düşük zemin kotunun 5 m altı, üstü merkez zemini + 1800 m; opaklık 0.07, `depthWrite: false`, çift yüz,
-`renderOrder` saydamların arkasında) + üstünde düzleştirilmiş beyaz küme demeti (termal tepesi bulutu hissi,
-opaklık ~0.85). Silindir verisi `THERMALS` listesinden okunur; veri tek kaynaktan gelir.
+en düşük zemin kotunun 5 m altı, üstü merkez zemini + 1800 m; sıcak tonlu, opaklık 0.14, `depthWrite: false`, çift yüz,
+`renderOrder` saydamların arkasında) + kolon kenar halkaları (tepede ve 600 m AGL'de `TorusGeometry`, opaklık 0.38)
++ tam kolon üstünde düzleştirilmiş beyaz kümülüs demeti (9 puff, termal tepesi bulut tabanı hissi, opaklık ~0.92)
++ kolon içinde spiral yükselen instanced puff dizisi (termal başına 14 puff, 22 s'lik döngüde 3 tur dönerken
+tabandan tepeye tırmanır). Tüm işaret malzemeleri sisi kapatır (`fog: false`); böylece termal spawn'dan ve
+2–3 km'den seçilir. Spiral animasyonu `world.ts` içindeki akümülatörle `syncGlider(dt)`'de tahsissiz güncellenir;
+fiziğe zaman/rastgele girmez. Silindir verisi `THERMALS` listesinden okunur; veri tek kaynaktan gelir.
 
 ### Gökyüzü, ışık, gölge
 
@@ -448,6 +453,10 @@ Karar: pitch varsayılanı stick mantığındadır (çek = burun yukarı), nötr
 - **Süzülüş oranı:** yalnızca `thermalLift < 0.3 m/s` ve `varioAero < −0.1 m/s` iken gösterilir; değer `vh / |varioAero|`,
   tam sayı + ":1" (99 üstü "99+:1"). Termal hariç gerçek süzülüşü öğretir.
 - **Pusula:** derece + 8 yön harfi (K, KD, D, GD, G, GB, B, KB; `index = floor(((heading+22.5) mod 360)/45)`).
+- **En yakın termal göstergesi:** pusulanın altında küçük chip; ok `↑` nispi kerterizle döner
+  (`termale kerteriz − heading`, CSS `rotate`), yanında mesafe (m / km). En yakın termalin yarıçapı içindeyken
+  ve `thermalLift > 0,3 m/s` ise mesafe yerine "Termalde +X,X m/s" yazar. Yalnızca `flying` modunda görünür;
+  ekran merkezi boş kalır. HUD yalnızca gösterir, fizik kararı vermez (veri `THERMALS`'ten okunur).
 - **Uyarılar:** stall'da kırmızı "STALL" (yanıp sönme `prefers-reduced-motion` altında sabit),
   3600 m üstünde "BÖLGE SINIRI — geri dön".
 - **Kamera göstergesi:** mod geçişinde kısa süreli etiket ("Kamera: Takip" / "Kamera: Serbest") ve HUD köşesinde
@@ -489,9 +498,9 @@ Yaklaşma rehberi yardım metninde yazar: hedef hız 80–90 km/h, sink < 1.5 m/
 |---|---|
 | FPS | 60 (orta seviye laptop) (ölçüldü: 60,1 fps preview build) |
 | Arazi üçgeni | ≤ 150k (256×256 = 131k) |
-| Planör + termal silindirleri + instanced puff'lar | ≤ 4k üçgen |
+| Planör + termal silindirleri/halkaları + instanced puff'lar (kümülüs + spiral) | ≤ 9k üçgen |
 | Ağaçlar | tek `InstancedMesh` çifti (gövde+tepe, 2 draw call), ≤ 60k üçgen (1400 ağaç; tohumlu yerleşim, ovada/termalde/eğimde yok) |
-| Dekoratif bulutlar | sprite (her biri 2 üçgen, ~55 draw call) |
+| Dekoratif bulutlar | sprite (her biri 2 üçgen, ~25 draw call; termal başına sprite yok, termali kümülüs + spiral işaretler) |
 | Pixel ratio | ≤ 2 (`min(devicePixelRatio, 2)`), anti-aliasing açık |
 | Gölge haritası / post-processing | Yok (blob gölge var) |
 | Arazi üretim süresi | < 500 ms (65k köşe × 4 oktav; açılışta tek seferlik) |
@@ -523,8 +532,10 @@ Yaklaşma rehberi yardım metninde yazar: hedef hız 80–90 km/h, sink < 1.5 m/
    50° yatış (`input.roll=1`) yerleşmiş durumda dönüş hızı ~21°/s ve batma, düz süzülüşünkinden (0,75 m/s) belirgin büyüktür (~1,6 m/s).
 5. **Tutum işareti regresyonu:** `input.pitch=+1` → 10 adımda pitchDeg artar; `input.roll=+1` → rollDeg artar.
    (Bölüm 7'deki görsel işaretlerle birlikte manuel işaret kontrolünü besler.)
-6. **Termal:** kolon merkezinde `thermalLiftAt` > yarıçap uzaklıktakinin 2 katı; merkezde varioTotal > 0; toplam katkı 6 m/s'yi geçmez;
-   AGL 10 m altında söner; `topAgl` üstünde sıfırdır.
+6. **Termal:** kolon merkezinde `thermalLiftAt` > yarıçap uzaklıktakinin 2 katı; yarıçapın yarısında merkezinkinin
+   %85'inden büyük kalır (süper-gauss plato); merkezde varioTotal > 0; toplam katkı 6 m/s'yi geçmez;
+   AGL 10 m altında söner; `topAgl` üstünde sıfırdır. Ayrıca spawn termali çevresinde R = 140 m dairede
+   (~25° bank hedefli roll girdisiyle, merkezleme oynayarak) 60 s'lik deterministik simülasyon ≥ 100 m kazanır.
 7. **Zemin geçişleri:** düz zeminde sink 1.0 m/s + düz kanat → `landed`; sink 2.2 → `crashed` + "Sert iniş";
    sink 3.5 → "Çok sert iniş"; roll 20° → "Yatışla temas"; pitch −12° → "Burunla temas"; eğim 20° → "Eğimli zemine iniş".
    İki ihlal birlikteyken (örn. yatış + eğim) öncelik tablosuna göre tek sebep döner.
@@ -548,6 +559,7 @@ Testler `node` ortamında koşar (jsdom gerekmez), süreler adımla sabitlenir, 
 - **Klavye düzeni:** Türkçe F düzeninde de `W/A/S/D` fiziksel konumları aynı işi yapıyor (sistem düzeni değiştirilerek denenir).
 - Yumuşak iniş ovasında iniş: yuvarlanma + istatistik overlay'i; sert iniş, çok sert iniş, yatışlı temas: doğru sebep metni.
 - Spawn termalinde ((0, −700) kuzeyi) yükselme; vario oku/yeşili ve "TERMAL" etiketi; süzülüş oranı termalde gizlenir.
+  Spawn'dan kümülüs + spiral kolon + silindir halkaları seçilir; HUD termal oku spawn termalini (kuzey, ~0,7 km) gösterir.
 - Alçak geçişte kamera zemine girmez; blob gölge alçaldıkça büyüyüp koyulaşır.
 - Tekerlek sayfayı kaydırmaz; sürükleme bırakılınca bakış merkeze döner; `C` ile kamera modu geçişinde sıçrama olmaz.
 - Alt+Tab / sekme değişimi: tuş takılı kalmaz, oyun duraklatılır; dönüşte sıçrama olmaz; `landed`/`crashed` sırasında `P` bir şey yapmaz.
@@ -597,7 +609,6 @@ Her adım bitince: `npm run build` + ilgili testler koşulur; hata varsa adım k
 ## 14. Sonraki aşama (MVP sonrası, sırasız)
 
 - Görev modu: hedef kapılara (gate) süreyle ulaşma, skor tablosu `localStorage`'da.
-- HUD'da en yakın termale yön oku (yardımcı, istenirse kapatılabilir).
 - Rüzgâr alanı ve yamaç kaldırma hattı (bölüm 6 termalinin yanına ikinci hava alanı).
 - Ayar kaydırıcıları (termal gücü, yumuşaklık) — yalnızca gerçek ihtiyaç çıkarsa.
 - Dokunmatik sanal joystick (mobil), Gamepad API girdisi.

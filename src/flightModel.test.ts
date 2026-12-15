@@ -184,6 +184,40 @@ describe('test 6 — termal (gerçek THERMALS)', () => {
     const atRadius = thermalLiftAt({ x: first.x + first.radius, y: 100, z: first.z }, thermalEnv);
     expect(center).toBeGreaterThan(atRadius * 2);
     expect(center).toBeLessThanOrEqual(CONFIG.thermalMaxTotalLiftMs);
+    // Süper-gauss plato: yarıçapın yarısında lift merkezinkinin %85'inden büyük kalır.
+    const atHalfRadius = thermalLiftAt({ x: first.x + first.radius / 2, y: 100, z: first.z }, thermalEnv);
+    expect(atHalfRadius).toBeGreaterThan(center * 0.85);
+  });
+
+  it('spawn termali çevresinde dairede 60 s içinde en az 100 m kazanır', () => {
+    const s = createInitialState(thermalEnv);
+    // Daire: merkez spawn termali, R = 140 m; güney noktasından doğuya teğet başla.
+    s.pos = { x: first.x, y: 400, z: first.z + 140 };
+    s.headingDeg = 90;
+    s.velocity = 25;
+    s.gammaDeg = CONFIG.spawnGammaDeg;
+    s.pitchDeg = CONFIG.trimPitchDeg;
+    s.rollDeg = 0;
+    const startY = s.pos.y;
+    const orbitR = 140;
+    for (let i = 0; i < 60 * 60; i++) {
+      // Oyuncu gibi merkezle: polar açının ilerisindeki daire noktasına dümenle/roll ile yönel.
+      // Roll girdisi ±0,5 ile sınırlı (bank hedefi en çok ~25°); pitch nötr (trim).
+      const dx = s.pos.x - first.x;
+      const dz = s.pos.z - first.z;
+      const polar = Math.atan2(dz, dx);
+      const targetPolar = polar - 0.45; // doğu teğeti yönünde (azalan polar açı) ilerle
+      const tx = first.x + Math.cos(targetPolar) * orbitR;
+      const tz = first.z + Math.sin(targetPolar) * orbitR;
+      const desiredDeg = (Math.atan2(tx - s.pos.x, -(tz - s.pos.z)) * 180) / Math.PI;
+      const errDeg = (((desiredDeg - s.headingDeg) % 360) + 540) % 360 - 180;
+      const roll = Math.min(0.5, Math.max(-0.5, errDeg / 45));
+      stepFlight(s, { pitch: 0, roll, yaw: 0 }, DT, thermalEnv);
+    }
+    expectAllFinite(s);
+    expect(s.mode).toBe('flying');
+    expect(s.stalled).toBe(false);
+    expect(s.pos.y - startY).toBeGreaterThanOrEqual(100);
   });
 
   it('merkezde varioTotal > 0 olur', () => {
