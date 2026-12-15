@@ -212,9 +212,16 @@ function boot(): void {
 
   // test/debug kancası: ?debug=1 ile etkin; getState arrow'u güncel state referansını döndürür.
   if (new URLSearchParams(location.search).get('debug') === '1') {
-    (window as Window & { __planor?: { getState: () => FlightState; reset: () => void } }).__planor = {
+    (window as Window & {
+      __planor?: {
+        getState: () => FlightState;
+        reset: () => void;
+        terrainAt: (x: number, z: number) => { y: number; slopeDeg: number };
+      };
+    }).__planor = {
       getState: () => state,
       reset: resetFlight,
+      terrainAt: env.terrainAt,
     };
   }
 

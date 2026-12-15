@@ -308,15 +308,39 @@ bit-bit aynı olmalıdır (test 10).
   her hücre aynı köşegenden iki üçgene ayrılır, örnek noktanın üçgeni seçilip barycentric interpolasyon yapılır.
   Hücreyi üçgenlere bölen yardımcı işlev hem mesh kurulumunda hem `terrainAt`'te kullanılır; böylece görünen zemin ile
   çarpışma zemini birebir aynı yüzeydir (çift doğrusal örnekleme köşegen boyunca görsel zeminden sapardı).
-- Gürültü: tohumlu (seed `20261214`) değer gürültüsünden 4 oktav fBm. Taban vadi ~100 m, sırtlar ~+450 m mertebesinde.
-- **Kenar halkası:** yarıçap > 3000 m'de yükseklik yumuşakça +650 m'ye kadar çıkar (sınır duvarı hissi, bölüm 5).
+- Gürültü ve yükseklik iskeleti (Trabzon/Pontic: kuzey = −Z = Karadeniz): tohumlu (seed `20261214`) değer
+  gürültüsünden 4 oktav fBm (`valueNoiseAniso`: mevcut `valueNoise`'un x/z frekansları ayrılmış hâli),
+  x'te sık / z'de seyrek hücre (frekanslar `[2,4,8,16] × [1,2,4,8]`) ve z'ye bağlı meander kayması
+  (`mx = x + 280·sin(0,0009z+2) + 120·sin(0,0027z+0,5)`). Son oktav (16) ince detayı korur; fBm mevcut
+  normalize toplamdır. Yükseklik: `u = clamp01((z+2800)/6300)`, `base = 5 + 1750u³`,
+  `ridgeAmp = 60 + 550u²`, `h = base + (fBm−0,5)·ridgeAmp` — kuzeyde kıyı düzlüğü, güneye (z ~ +3000'de
+  ~1500–2000 m sırtlar) yükselen relief. **Vadi oyması (~280 m):** ayrı K-G gürültüsü (fx 10 × fz 2,2,
+  oktav 77, aynı meander ile) maske üretir; oyma `z = −2200..−1000`'de açılır, pre-oyma kot 1200 m
+  üstünde baş duvarında söner, derinlik `base/350` ile ölçeklenir (tavan 280 m). **Deniz platosu:**
+  `h = max(h,0)·smoothstep((z+3000)/700)` ile `z ≤ −3000`'de `h = 0`.
+- **Kenar halkası:** yarıçap > 3000 m'de +650 m'ye kadar çıkar (sınır duvarı hissi, bölüm 5); güney ve
+  yanlarda korunur, kuzeyde (denizde) `smoothstep((z+3400)/900)` çarpanıyla söner.
 - **İniş ovası:** merkez (0,0) çevresinde yarıçap 150 m tam düz, 150–500 m arasında yumuşak geçiş.
   Düz değer, düzleştirme öncesi merkez yüksekliğidir. Ovanın köşe rengi açık kuru çimdir (iniş alanı görsel işareti).
 - `terrainAt(x, z)`: ızgara dışı koordinat en yakın kenar hücresine kırpılır (NaN yok); üçgen interpolasyonlu yükseklik +
   sonlu farklarla (`±5 m`, aynı örnekleyiciyle) eğim `slopeDeg`. Fizik yalnızca bu arayüzü görür.
-- Renk: köşe renkleri — yükseklik ve eğime göre çimen / kaya / kar; ovanın özel rengi. Doku dosyası yok.
+- **Deniz:** ayrı `PlaneGeometry` (16×8 km, `rotateX(−π/2)`), merkez (0, 0,5, −7500): güney kenarı
+  z = −3500'den kuzeye ufka uzanır; koyu yeşil-mavi (0x1d4e4a) `MeshStandardMaterial`, roughness 0,3.
+  Denizde `terrainAt` platosu 0 döndürür; fizik değişmez (temas yine `y ≤ ground.y + 0,6`).
+  Kıyı köpüğü şeridi: `heightAt`'in h = 0,5 m konturu boyunca (x −3900..3900, 100 m adım; her x'te
+  z = −3000'den güneye ilk h > 0,5 noktası) ~35 m genişlikte, y = 0,55'te yarı saydam beyaz şerit;
+  noktası olmayan x'te şerit kopar.
+- Renk (köşe başına, sıra çimen→nemli orman yeşili→çay→kaya→kar→plaj→ova): ana orman yeşili koyu
+  (0x3a6b35) + hash çimen varyasyonu + nem alanı (`valueNoise(x,z,5,30)`) ile koyu/açık yeşil yamaları;
+  çay: h < 320 m, eğim < 20°, kuzeye bakan yamaçta (`dhdz > 0`) 220 m parsel hash'iyle iki açık yeşil mozaik;
+  kaya `ROCK_HEIGHT_M = 1500` / `ROCK_SLOPE_DEG = 38` (bantlarıyla), kar `SNOW_LINE_M = 1900` (bant 250);
+  plaj: `z < −2400 && h < 2,5` kum rengi; ovanın özel kuru-çim rengi sonda uygulanır. Doku dosyası yok.
 - Mesh: köşe konumları yükseklik alanından yazılır (`PlaneGeometry` döndürülüp yüksekliği alanla doldurulur).
   Kamera yakınında yoğunlaştırma (LOD) yoktur.
+- Orman: küme yerleşimi, ~180 merkez (nem > 0,45; 30 < h < 1600; eğim < 32°; ova r > 550, termal 1,3r,
+  plaj/deniz ve çay parseli dışı), küme başına 8–18 ağaç (±180 m üçgen dağılım, her aday aynı maskeden
+  geçer), ladin yüksekte / yapraklı alçakta (600 m üstü tamamen ladin), ölçek 1,2–2,0, tohumlu
+  `mulberry32`. Bütçe bölüm 9'dadır.
 
 ### Termal kolonları
 
@@ -499,7 +523,7 @@ Yaklaşma rehberi yardım metninde yazar: hedef hız 80–90 km/h, sink < 1.5 m/
 | FPS | 60 (orta seviye laptop) (ölçüldü: 60,1 fps preview build) |
 | Arazi üçgeni | ≤ 150k (256×256 = 131k) |
 | Planör + termal silindirleri/halkaları + instanced puff'lar (kümülüs + spiral) | ≤ 9k üçgen |
-| Ağaçlar | tek `InstancedMesh` çifti (gövde+tepe, 2 draw call), ≤ 60k üçgen (1400 ağaç; tohumlu yerleşim, ovada/termalde/eğimde yok) |
+| Ağaçlar | 3 draw call (gövde + ladin + yapraklı `InstancedMesh`), ~2300 ağaç, ≤ 60k üçgen (açık silindir gövde 5 seg, açık koni ladin 6 seg, icosahedron yapraklı; ~180 küme, tohumlu yerleşim, ovada/termalde/eğimde/plajda/çayda yok) |
 | Dekoratif bulutlar | sprite (her biri 2 üçgen, ~25 draw call; termal başına sprite yok, termali kümülüs + spiral işaretler) |
 | Pixel ratio | ≤ 2 (`min(devicePixelRatio, 2)`), anti-aliasing açık |
 | Gölge haritası / post-processing | Yok (blob gölge var) |
@@ -561,6 +585,7 @@ Testler `node` ortamında koşar (jsdom gerekmez), süreler adımla sabitlenir, 
 - Spawn termalinde ((0, −700) kuzeyi) yükselme; vario oku/yeşili ve "TERMAL" etiketi; süzülüş oranı termalde gizlenir.
   Spawn'dan kümülüs + spiral kolon + silindir halkaları seçilir; HUD termal oku spawn termalini (kuzey, ~0,7 km) gösterir.
 - Alçak geçişte kamera zemine girmez; blob gölge alçaldıkça büyüyüp koyulaşır.
+- Kıyı transepti: spawn'dan kuzeye gidince kıyı düzlüğü ve plaj, `z ≤ −3000`'de deniz platosu (`terrainAt` y = 0) ve deniz düzlemi görülür, kuzey kenarında yükselti duvarı yoktur; güney sırtlarında kaya (1500 m) ve kar (1900 m) kuşakları seçilir. `?debug=1` ile `__planor.terrainAt(x,z)` transept değerleri doğrulanır.
 - Tekerlek sayfayı kaydırmaz; sürükleme bırakılınca bakış merkeze döner; `C` ile kamera modu geçişinde sıçrama olmaz.
 - Alt+Tab / sekme değişimi: tuş takılı kalmaz, oyun duraklatılır; dönüşte sıçrama olmaz; `landed`/`crashed` sırasında `P` bir şey yapmaz.
 - Pencere boyutu değişimi ve mobil görünümde "klavye gerektirir" rozeti (cihaz emülasyonu ile).

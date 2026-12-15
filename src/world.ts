@@ -10,8 +10,13 @@ const GRID_VERTICES = GRID_N + 1;
 const CELL_SIZE_M = WORLD_SIZE_M / GRID_N;
 const SEED = 20261214;
 
-const VALLEY_BASE_M = 100;
-const RIDGE_RISE_M = 450;
+const COAST_BASE_M = 5;
+const SOUTH_RISE_M = 1750;
+const RIDGE_AMP_BASE_M = 60;
+const RIDGE_AMP_SOUTH_M = 550;
+const VALLEY_CARVE_M = 280;
+const VALLEY_HEAD_M = 1200;
+const VALLEY_HEAD_BAND_M = 300;
 const EDGE_RING_RADIUS_M = 3000;
 const EDGE_BLEND_M = 1000;
 const EDGE_RISE_M = 650;
@@ -21,12 +26,16 @@ const SLOPE_SAMPLE_M = 5;
 const TREE_SEED = 20261215;
 
 // Arazi renk eşikleri: yükseklik/eğim kırılımları (buildTerrainMesh).
-const ROCK_HEIGHT_M = 350;
+const ROCK_HEIGHT_M = 1500;
 const ROCK_HEIGHT_BAND_M = 250;
-const ROCK_SLOPE_DEG = 14;
+const ROCK_SLOPE_DEG = 38;
 const ROCK_SLOPE_BAND_DEG = 16;
-const SNOW_LINE_M = 900;
-const SNOW_BAND_M = 220;
+const SNOW_LINE_M = 1900;
+const SNOW_BAND_M = 250;
+const TEA_HEIGHT_M = 320;
+const TEA_PARCEL_M = 220;
+const BEACH_Z_M = -2400;
+const BEACH_MAX_M = 2.5;
 
 // Gökyüzü/ışık (PLAN.md §6): ufuk rengi sisle birebir aynı; güneş güneybatıda, alçak-orta yükseklikte.
 const HORIZON_COLOR_HEX = 0x87b5d6;
@@ -85,9 +94,9 @@ function hashLattice(ix: number, iz: number, octave: number): number {
   return (h >>> 0) / 4294967296;
 }
 
-function valueNoise(x: number, z: number, frequency: number, octave: number): number {
-  const gx = ((x + HALF_WORLD_M) / WORLD_SIZE_M) * frequency;
-  const gz = ((z + HALF_WORLD_M) / WORLD_SIZE_M) * frequency;
+function valueNoiseAniso(x: number, z: number, frequencyX: number, frequencyZ: number, octave: number): number {
+  const gx = ((x + HALF_WORLD_M) / WORLD_SIZE_M) * frequencyX;
+  const gz = ((z + HALF_WORLD_M) / WORLD_SIZE_M) * frequencyZ;
   const ix = Math.floor(gx);
   const iz = Math.floor(gz);
   const sx = smoothstep01(gx - ix);
@@ -101,20 +110,46 @@ function valueNoise(x: number, z: number, frequency: number, octave: number): nu
   return top + (bottom - top) * sz;
 }
 
-// Düzleştirmeden önceki ham yükseklik: vadi ~100 m taban + fBm sırtları (+~450 m) + kenar halkası.
+function valueNoise(x: number, z: number, frequency: number, octave: number): number {
+  return valueNoiseAniso(x, z, frequency, frequency, octave);
+}
+
+// Ham yükseklik (PLAN.md §6): kuzeyde deniz platosu, güneye yükselen sırtlar,
+// K-G uzanımlı kıvrımlı vadiler; kenar halkası kuzeyde (denizde) söner.
 function rawHeightAt(x: number, z: number): number {
+  // Meander: x örnekleme noktası z ile sinüs biçiminde kaydırılır (vadiler kıvrılır).
+  const meanderX = x + 280 * Math.sin(z * 0.0009 + 2.0) + 120 * Math.sin(z * 0.0027 + 0.5);
   const frequencies = [2, 4, 8, 16];
   const amplitudes = [1, 0.5, 0.25, 0.125];
   let sum = 0;
   let total = 0;
   for (let octave = 0; octave < frequencies.length; octave++) {
-    sum += valueNoise(x, z, frequencies[octave], octave) * amplitudes[octave];
+    // x'te sık, z'de seyrek hücre: biçimler K-G uzanımlı; son oktav (16) ince detayı korur.
+    sum += valueNoiseAniso(meanderX, z, frequencies[octave], frequencies[octave] * 0.5, octave) * amplitudes[octave];
     total += amplitudes[octave];
   }
-  let height = VALLEY_BASE_M + (sum / total) * RIDGE_RISE_M;
+  const u = clamp01((z + 2800) / 6300);
+  const base = COAST_BASE_M + SOUTH_RISE_M * u * u * u;
+  const ridgeAmp = RIDGE_AMP_BASE_M + RIDGE_AMP_SOUTH_M * u * u;
+  let height = base + ((sum / total) - 0.5) * ridgeAmp;
+
+  // Vadi oyma: ayrı K-G gürültünün (10 x 2,2 hücre, meander'lı) düşük hattı boyunca.
+  // z=-2200..-1000'de açılır; pre-oyma kot 1200 m üstünde baş duvarında söner.
+  // Derinlik base ile ölçeklenir: kuzey ağzında sığ, iç kesimde tam ~280 m.
+  const valleyNoise = valueNoiseAniso(meanderX, z, 10, 2.2, 77);
+  const valleyMask = smoothstep01((0.42 - valleyNoise) / 0.18);
+  const valleyOpen = smoothstep01((z + 2200) / 1200);
+  const valleyHead = 1 - smoothstep01((height - VALLEY_HEAD_M) / VALLEY_HEAD_BAND_M);
+  height -= VALLEY_CARVE_M * valleyMask * valleyOpen * valleyHead * clamp01(base / 350);
+
   const radius = Math.hypot(x, z);
-  height += smoothstep01((radius - EDGE_RING_RADIUS_M) / EDGE_BLEND_M) * EDGE_RISE_M;
-  return height;
+  height +=
+    smoothstep01((radius - EDGE_RING_RADIUS_M) / EDGE_BLEND_M) *
+    EDGE_RISE_M *
+    smoothstep01((z + 3400) / 900); // kuzeyde (denizde) kenar duvarı yok
+
+  // Deniz platosu (halka sonrası): z<=-3000'de h=0; kıyı düzlüğü -3000..-2300'de açılır.
+  return Math.max(height, 0) * smoothstep01((z + 3000) / 700);
 }
 
 function vertexIndex(ix: number, iz: number): number {
@@ -191,8 +226,8 @@ function terrainAt(x: number, z: number): { y: number; slopeDeg: number } {
 
 // --- Arazi detay dokusu (runtime canvas; dış asset yok) ---
 
-// 256×256, tohumlu 3 oktav değer gürültüsü → 205-255 gri benek. Vertex renkleriyle çarpılır;
-// temel ton açık olduğu için arazi koyulaşmaz, mesafe solması mipmaps ile düşer.
+// 256×256, tohumlu 3 oktav değer gürültüsü → 185-255 gri benek. Vertex renkleriyle çarpılır;
+// yakın geçişte gren görünür, mesafe solması mipmaps ile düşer.
 function buildTerrainDetailTexture(maxAnisotropy: number): THREE.CanvasTexture {
   const size = 256;
   const rng = mulberry32(SEED);
@@ -232,7 +267,7 @@ function buildTerrainDetailTexture(maxAnisotropy: number): THREE.CanvasTexture {
         const bottom = values[y1 * cells + x0] + (values[y1 * cells + x1] - values[y1 * cells + x0]) * sx;
         noise += amplitude * (top + (bottom - top) * sy);
       }
-      const v = Math.round(205 + clamp01(noise) * 50);
+      const v = Math.round(185 + clamp01(noise) * 70);
       const p = (y * size + x) * 4;
       image.data[p] = v;
       image.data[p + 1] = v;
@@ -258,8 +293,13 @@ function buildTerrainMesh(detailMap: THREE.Texture): THREE.Mesh {
   const colors = new Float32Array(vertexCount * 3);
   const uvs = new Float32Array(vertexCount * 2);
 
-  const grass = new THREE.Color(0x5d9c59);
-  const grassAlt = new THREE.Color(0x6fa860);
+  const grass = new THREE.Color(0x3a6b35);
+  const grassAlt = new THREE.Color(0x527f3d);
+  const moistDark = new THREE.Color(0x2d5a2e);
+  const moistLight = new THREE.Color(0x5f8f4a);
+  const teaLight = new THREE.Color(0x86b95e);
+  const teaDark = new THREE.Color(0x679c4b);
+  const sand = new THREE.Color(0xd9c49a);
   const dryGrass = new THREE.Color(0xcbb87a);
   const rock = new THREE.Color(0x74685c);
   const snow = new THREE.Color(0xf4f7f8);
@@ -284,11 +324,26 @@ function buildTerrainMesh(detailMap: THREE.Texture): THREE.Mesh {
       const slopeDeg = (Math.atan(Math.hypot(dhdx, dhdz)) * 180) / Math.PI;
 
       color.copy(grass);
-      // Köşe başına deterministik çimen varyasyonu (build-time; eşikler/ova rengi aşağıda korunur).
+      // Köşe başına deterministik çimen varyasyonu + nem alanı yamaları (koyu/açık yeşil).
       color.lerp(grassAlt, hashLattice(ix, iz, 99) * 0.55);
+      const moisture = valueNoise(x, z, 5, 30);
+      color.lerp(moistDark, smoothstep01((moisture - 0.55) / 0.45) * 0.55);
+      color.lerp(moistLight, smoothstep01((0.45 - moisture) / 0.45) * 0.45);
+      // Çay parselleri: alçak, yatık, kuzeye bakan (dhdz>0) yamaçta 220 m'lik iki yeşil mozaik.
+      if (h < TEA_HEIGHT_M && slopeDeg < 20 && dhdz > 0) {
+        const parcelX = Math.floor((x + HALF_WORLD_M) / TEA_PARCEL_M);
+        const parcelZ = Math.floor((z + HALF_WORLD_M) / TEA_PARCEL_M);
+        const teaColor = hashLattice(parcelX, parcelZ, 31) < 0.5 ? teaLight : teaDark;
+        const teaAmt =
+          smoothstep01((TEA_HEIGHT_M - h) / 60) *
+          smoothstep01((20 - slopeDeg) / 6) *
+          smoothstep01(dhdz / 0.1);
+        color.lerp(teaColor, teaAmt * 0.9);
+      }
       color.lerp(rock, smoothstep01((h - ROCK_HEIGHT_M) / ROCK_HEIGHT_BAND_M) * 0.65);
       color.lerp(rock, smoothstep01((slopeDeg - ROCK_SLOPE_DEG) / ROCK_SLOPE_BAND_DEG));
       color.lerp(snow, smoothstep01((h - SNOW_LINE_M) / SNOW_BAND_M));
+      if (z < BEACH_Z_M && h < BEACH_MAX_M) color.lerp(sand, 0.9);
       color.lerp(dryGrass, plainFactorAt(Math.hypot(x, z)) * 0.85);
 
       colors[index * 3] = color.r;
@@ -665,9 +720,72 @@ function buildSkyDome(): THREE.Mesh {
 }
 
 function buildTrees(scene: THREE.Scene): void {
-  const targetCount = 1400;
-  const trunkGeometry = new THREE.CylinderGeometry(0.18, 0.28, 2.2, 6);
-  const canopyGeometry = new THREE.ConeGeometry(2.2, 6.5, 7);
+  type Placement = { x: number; y: number; z: number; scale: number; rotY: number; color: THREE.Color };
+  const spruces: Placement[] = [];
+  const broadleafs: Placement[] = [];
+  const rng = mulberry32(TREE_SEED);
+
+  // Küme merkezi ve ağaç adayları aynı maskeden geçer: nemli, 30<h<1600 (plaj/deniz dışı),
+  // eğim<32°, ova (r>550) ve termal (1,3r) dışı, çay parseli dışı.
+  const siteOk = (x: number, z: number): boolean => {
+    if (Math.abs(x) > 3900 || Math.abs(z) > 3900) return false;
+    if (Math.hypot(x, z) <= 550) return false; // iniş ovası
+    if (THERMALS.some((t) => Math.hypot(x - t.x, z - t.z) < t.radius * 1.3)) return false;
+    const h = heightAt(x, z);
+    if (h <= 30 || h >= 1600) return false;
+    const { dhdx, dhdz } = gradientAt(x, z); // ±5 m sonlu fark (heightAt üzerinden)
+    const slopeDeg = (Math.atan(Math.hypot(dhdx, dhdz)) * 180) / Math.PI;
+    if (slopeDeg >= 32) return false;
+    if (h < TEA_HEIGHT_M && slopeDeg < 20 && dhdz > 0) return false; // çay parseli
+    return valueNoise(x, z, 5, 30) > 0.45;
+  };
+
+  // ~180 küme merkezi; küme başına 8-18 ağaç, ±180 m üçgen dağılımlı ofset.
+  // Tür kotla seçilir: ladin yüksekte, yapraklı alçakta baskın.
+  let centers = 0;
+  for (let attempt = 0; attempt < 30000 && centers < 180; attempt++) {
+    const angle = rng() * Math.PI * 2;
+    const radius = 3800 * Math.sqrt(rng());
+    const cx = Math.cos(angle) * radius;
+    const cz = Math.sin(angle) * radius;
+    if (!siteOk(cx, cz)) continue;
+    centers++;
+
+    const wanted = 8 + Math.floor(rng() * 11);
+    let placedInCluster = 0;
+    for (let i = 0; i < wanted * 4 && placedInCluster < wanted; i++) {
+      const tx = cx + (rng() + rng() - 1) * 180;
+      const tz = cz + (rng() + rng() - 1) * 180;
+      if (!siteOk(tx, tz)) continue;
+      const h = heightAt(tx, tz);
+      const color = new THREE.Color();
+      const placement: Placement = {
+        x: tx,
+        y: h - 0.3,
+        z: tz,
+        scale: 1.2 + rng() * 0.8,
+        rotY: rng() * Math.PI * 2,
+        color,
+      };
+      if (rng() < clamp01((h - 150) / 450)) {
+        color.setHSL(0.37 + rng() * 0.04, 0.5, 0.15 + rng() * 0.08);
+        spruces.push(placement);
+      } else {
+        color.setHSL(0.26 + rng() * 0.06, 0.55, 0.22 + rng() * 0.12);
+        broadleafs.push(placement);
+      }
+      placedInCluster++;
+    }
+  }
+
+  // Geometriler tabandan yukarı taşındı: tek matris gövde + tepeyi yerleştirir.
+  // Üçgen: gövde 10 (açık silindir, 5 seg), ladin 6 (açık koni, 6 seg), yapraklı 20 (icosahedron).
+  const trunkGeometry = new THREE.CylinderGeometry(0.18, 0.28, 2.2, 5, 1, true);
+  trunkGeometry.translate(0, 1.1, 0);
+  const spruceGeometry = new THREE.ConeGeometry(2.1, 6, 6, 1, true);
+  spruceGeometry.translate(0, 4.6, 0);
+  const broadleafGeometry = new THREE.IcosahedronGeometry(2.3, 0);
+  broadleafGeometry.translate(0, 4.2, 0);
   const trunkMaterial = new THREE.MeshStandardMaterial({ color: 0x6b4a2f, roughness: 1, metalness: 0 });
   const canopyMaterial = new THREE.MeshStandardMaterial({
     color: 0xffffff,
@@ -675,50 +793,35 @@ function buildTrees(scene: THREE.Scene): void {
     metalness: 0,
     flatShading: true,
   });
-  const trunks = new THREE.InstancedMesh(trunkGeometry, trunkMaterial, targetCount);
-  const canopies = new THREE.InstancedMesh(canopyGeometry, canopyMaterial, targetCount);
+  const trunks = new THREE.InstancedMesh(trunkGeometry, trunkMaterial, spruces.length + broadleafs.length);
+  const spruceMesh = new THREE.InstancedMesh(spruceGeometry, canopyMaterial, spruces.length);
+  const broadleafMesh = new THREE.InstancedMesh(broadleafGeometry, canopyMaterial, broadleafs.length);
   trunks.frustumCulled = false;
-  canopies.frustumCulled = false;
+  spruceMesh.frustumCulled = false;
+  broadleafMesh.frustumCulled = false;
 
-  const rng = mulberry32(TREE_SEED);
   const matrix = new THREE.Matrix4();
   const quaternion = new THREE.Quaternion();
   const euler = new THREE.Euler();
   const position = new THREE.Vector3();
   const scaleVec = new THREE.Vector3();
-  const color = new THREE.Color();
-
-  let placed = 0;
-  for (let attempt = 0; attempt < 20000 && placed < targetCount; attempt++) {
-    const angle = rng() * Math.PI * 2;
-    const radius = 3800 * Math.sqrt(rng());
-    const x = Math.cos(angle) * radius;
-    const z = Math.sin(angle) * radius;
-    if (Math.hypot(x, z) < 550) continue; // iniş ovası
-    if (THERMALS.some((t) => Math.hypot(x - t.x, z - t.z) < t.radius * 1.3)) continue;
-    const { dhdx, dhdz } = gradientAt(x, z); // ±5 m sonlu fark (heightAt üzerinden)
-    if ((Math.atan(Math.hypot(dhdx, dhdz)) * 180) / Math.PI > 25) continue;
-
-    const scale = 0.8 + rng() * 0.8;
-    quaternion.setFromEuler(euler.set(0, rng() * Math.PI * 2, 0));
-    scaleVec.set(scale, scale, scale);
-    const rootY = heightAt(x, z) - 0.3;
-
-    matrix.compose(position.set(x, rootY + 1.1 * scale, z), quaternion, scaleVec);
-    trunks.setMatrixAt(placed, matrix);
-    matrix.compose(position.set(x, rootY + (2.2 + 3.25) * scale, z), quaternion, scaleVec);
-    canopies.setMatrixAt(placed, matrix);
-    color.setHSL(0.27 + rng() * 0.05, 0.55, 0.16 + rng() * 0.11);
-    canopies.setColorAt(placed, color);
-    placed++;
-  }
-
-  trunks.count = placed;
-  canopies.count = placed;
-  trunks.instanceMatrix.needsUpdate = true;
-  canopies.instanceMatrix.needsUpdate = true;
-  if (canopies.instanceColor) canopies.instanceColor.needsUpdate = true;
-  scene.add(trunks, canopies);
+  const fill = (mesh: THREE.InstancedMesh, placements: Placement[], offset: number): void => {
+    for (let i = 0; i < placements.length; i++) {
+      const p = placements[i];
+      quaternion.setFromEuler(euler.set(0, p.rotY, 0));
+      scaleVec.set(p.scale, p.scale, p.scale);
+      matrix.compose(position.set(p.x, p.y, p.z), quaternion, scaleVec);
+      mesh.setMatrixAt(offset + i, matrix);
+      if (mesh !== trunks) mesh.setColorAt(offset + i, p.color);
+    }
+    mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  };
+  fill(trunks, spruces, 0);
+  fill(trunks, broadleafs, spruces.length);
+  fill(spruceMesh, spruces, 0);
+  fill(broadleafMesh, broadleafs, 0);
+  scene.add(trunks, spruceMesh, broadleafMesh);
 }
 
 function buildDecorativeClouds(): THREE.Group {
@@ -765,6 +868,45 @@ function buildDecorativeClouds(): THREE.Group {
   return group;
 }
 
+// Kıyı köpüğü şeridi: heightAt'in h=0,5 konturu boyunca ~35 m genişlikte düz şerit (build-time).
+function buildShoreFoam(): THREE.Mesh {
+  const points: Array<number | null> = [];
+  for (let x = -3900; x <= 3900; x += 100) {
+    let shoreZ: number | null = null;
+    for (let z = -3000; z <= HALF_WORLD_M; z += 10) {
+      if (heightAt(x, z) > 0.5) {
+        shoreZ = z;
+        break;
+      }
+    }
+    points.push(shoreZ);
+  }
+
+  const positions: number[] = [];
+  const indices: number[] = [];
+  for (let i = 0; i < points.length - 1; i++) {
+    const z0 = points[i];
+    const z1 = points[i + 1];
+    if (z0 === null || z1 === null) continue; // nokta yoksa şerit kopar
+    const x0 = -3900 + i * 100;
+    const base = positions.length / 3;
+    positions.push(x0, 0.55, z0 - 17.5, x0 + 100, 0.55, z1 - 17.5, x0, 0.55, z0 + 17.5, x0 + 100, 0.55, z1 + 17.5);
+    indices.push(base, base + 2, base + 1, base + 1, base + 2, base + 3);
+  }
+
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(positions), 3));
+  geometry.setIndex(new THREE.BufferAttribute(new Uint32Array(indices), 1));
+  const mesh = new THREE.Mesh(
+    geometry,
+    new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.5, depthWrite: false }),
+  );
+  mesh.renderOrder = 1;
+  mesh.matrixAutoUpdate = false;
+  mesh.updateMatrix();
+  return mesh;
+}
+
 // --- createWorld ---
 
 export function createWorld(container: HTMLElement): WorldHandle {
@@ -801,6 +943,20 @@ export function createWorld(container: HTMLElement): WorldHandle {
     Math.min(8, renderer.capabilities.getMaxAnisotropy()),
   );
   scene.add(buildTerrainMesh(detailTexture));
+
+  // Karadeniz düzlemi: z=-3500'den kuzeye ufka uzanır; arazi platosu (h=0) altında kalır.
+  const seaGeometry = new THREE.PlaneGeometry(16000, 8000);
+  seaGeometry.rotateX(-Math.PI / 2);
+  const sea = new THREE.Mesh(
+    seaGeometry,
+    new THREE.MeshStandardMaterial({ color: 0x1d4e4a, roughness: 0.3, metalness: 0 }),
+  );
+  sea.position.set(0, 0.5, -7500);
+  sea.matrixAutoUpdate = false;
+  sea.updateMatrix();
+  scene.add(sea);
+  scene.add(buildShoreFoam());
+
   buildTrees(scene);
   const cloudGroup = buildDecorativeClouds();
   scene.add(cloudGroup);
