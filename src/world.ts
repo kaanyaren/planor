@@ -25,7 +25,7 @@ const ROCK_HEIGHT_M = 350;
 const ROCK_HEIGHT_BAND_M = 250;
 const ROCK_SLOPE_DEG = 14;
 const ROCK_SLOPE_BAND_DEG = 16;
-const SNOW_LINE_M = 750;
+const SNOW_LINE_M = 900;
 const SNOW_BAND_M = 220;
 
 // Gökyüzü/ışık (PLAN.md §6): ufuk rengi sisle birebir aynı; güneş güneybatıda, alçak-orta yükseklikte.
@@ -343,7 +343,7 @@ function buildThermalVisuals(scene: THREE.Scene): void {
   const cylinderMaterial = new THREE.MeshBasicMaterial({
     color: 0xffffff,
     transparent: true,
-    opacity: 0.07,
+    opacity: 0.045,
     depthWrite: false,
     side: THREE.DoubleSide,
   });
@@ -426,6 +426,7 @@ interface GliderRig {
 function buildGlider(): GliderRig {
   const white = new THREE.MeshStandardMaterial({ color: 0xf5f5f2, roughness: 0.35, metalness: 0.1 });
   const dark = new THREE.MeshStandardMaterial({ color: 0x2b2f33, roughness: 0.7, metalness: 0.1 });
+  const accent = new THREE.MeshStandardMaterial({ color: 0xff6b1a, roughness: 0.35, metalness: 0.1 });
   const canopyMaterial = new THREE.MeshStandardMaterial({
     color: 0x182838,
     transparent: true,
@@ -473,6 +474,11 @@ function buildGlider(): GliderRig {
     wingGeometry.translate(side * 3.75, 0, 0);
     wingGroup.add(new THREE.Mesh(wingGeometry, white));
 
+    // Turuncu uç kapağı: kanat ucundaki son 0.9 m (wingGroup dihedral'i miras alır).
+    const tipGeometry = new THREE.BoxGeometry(0.9, 0.12, 1.07);
+    tipGeometry.translate(side * 7.05, 0, 0);
+    wingGroup.add(new THREE.Mesh(tipGeometry, accent));
+
     const aileronPivot = new THREE.Group();
     aileronPivot.position.set(side * 6.25, 0, 0.52);
     const aileronGeometry = new THREE.BoxGeometry(2.1, 0.07, 0.38);
@@ -500,6 +506,10 @@ function buildGlider(): GliderRig {
   const fin = new THREE.Mesh(new THREE.BoxGeometry(0.09, 1.15, 1.05), white);
   fin.position.set(0, fuselageY + 0.57, 2.82);
   group.add(fin);
+
+  const finBand = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.15, 1.07), accent);
+  finBand.position.set(0, fuselageY + 1.08, 2.82);
+  group.add(finBand);
 
   const rudderPivot = new THREE.Group();
   rudderPivot.position.set(0, fuselageY + 0.57, 3.34);
@@ -782,8 +792,8 @@ export function createWorld(container: HTMLElement): WorldHandle {
     // koyulaşır ve büyür. AGL negatifse 0 sayılır.
     const aglM = Math.max(0, state.pos.y - groundY);
     const blobFactor = clamp01(1 - aglM / 250);
-    blobShadow.material.opacity = 0.4 * blobFactor;
-    blobShadow.scale.setScalar(0.55 + 0.55 * blobFactor);
+    blobShadow.material.opacity = 0.6 * blobFactor;
+    blobShadow.scale.setScalar(0.75 + 0.65 * blobFactor);
     blobShadow.visible = blobFactor > 0;
   }
 
