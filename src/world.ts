@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { THERMALS } from './flightModel';
+import { CONFIG, THERMALS } from './flightModel';
 import type { FlightState, Input } from './flightModel';
 
 // --- Dünya sabitleri (tek kaynak) ---
@@ -564,6 +564,8 @@ interface GliderRig {
   elevatorPivot: THREE.Group;
   aileronLeftPivot: THREE.Group;
   aileronRightPivot: THREE.Group;
+  flexLeftPivot: THREE.Group;
+  flexRightPivot: THREE.Group;
   rudderPivot: THREE.Group;
 }
 
@@ -583,96 +585,209 @@ function buildGlider(): GliderRig {
   group.rotation.order = 'YXZ';
   const fuselageY = 0.15;
 
-  // İnceltilmiş gövde (~6.8 m): rotX(π/2) ile +Y→+Z (kuyruk); radiusTop küçük→kuyruk, radiusBottom geniş→burun.
-  // Silindir z∈[-2.7, 3.4], burun küresi ön ucu z=-3.4'e kapatır; yalnızca gövde grubu hafif yukarı kayık (kanopi oturuşu).
+  // Gövde: lathe profili (burun z=-3,4 r~0 → kokpit ~0,63 → kuyruk z=+3,5 r~0,06),
+  // rotateX(π/2) ile eksen +Y→+Z. Profil yarıçapları kanopi/uydu detaylarının oturuşunu verir.
   const fuselage = new THREE.Group();
   fuselage.position.set(0, fuselageY + 0.08, 0);
-  const bodyGeometry = new THREE.CylinderGeometry(0.12, 0.58, 6.1, 18);
+  const profilePoints: ReadonlyArray<readonly [number, number]> = [
+    [-3.4, 0.02], [-3.25, 0.2], [-2.9, 0.4], [-2.4, 0.55], [-1.7, 0.63], [-0.9, 0.62],
+    [-0.1, 0.57], [0.8, 0.48], [1.6, 0.38], [2.4, 0.28], [3.0, 0.19], [3.5, 0.06],
+  ];
+  const bodyGeometry = new THREE.LatheGeometry(
+    profilePoints.map(([z, radius]) => new THREE.Vector2(radius, z)),
+    20,
+  );
   bodyGeometry.rotateX(Math.PI / 2);
-  const body = new THREE.Mesh(bodyGeometry, white);
-  body.position.set(0, 0, 0.35);
-  fuselage.add(body);
-  const nose = new THREE.Mesh(new THREE.SphereGeometry(0.58, 18, 12), white);
-  nose.scale.set(1, 1, 0.7 / 0.58);
-  nose.position.set(0, 0, -2.7);
-  fuselage.add(nose);
+  fuselage.add(new THREE.Mesh(bodyGeometry, white));
   group.add(fuselage);
 
-  const canopy = new THREE.Mesh(new THREE.SphereGeometry(0.58, 24, 16, 0, Math.PI * 2, 0, Math.PI / 2), canopyMaterial);
-  canopy.scale.set(0.9, 0.6, 2.0);
-  canopy.position.set(0, fuselageY + 0.32, -1.15);
+  // Kanopi: alçaltılmış uzun kubbe (daha ince/uzun sfer) + iki çerçeve halkası;
+  // halkanın alt yarısı gövde içinde kalır, üst yayı kubbeyi şeritler.
+  const canopy = new THREE.Mesh(new THREE.SphereGeometry(0.58, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2), canopyMaterial);
+  canopy.scale.set(0.78, 0.48, 2.6);
+  canopy.position.set(0, fuselageY + 0.32, -1.1);
   group.add(canopy);
+  for (const frameDz of [-0.85, 0.85]) {
+    const frameFactor = Math.sqrt(Math.max(0, 1 - (frameDz / 1.508) ** 2));
+    const frame = new THREE.Mesh(new THREE.TorusGeometry(0.58 * 0.78 * frameFactor, 0.022, 5, 16), dark);
+    frame.scale.set(1, 0.48 / 0.78, 1);
+    frame.position.set(0, fuselageY + 0.32, -1.1 + frameDz);
+    group.add(frame);
+  }
 
   // Kanat: iki yarı kanat, ~3° dihedral; sabit +6° trim hücumu (PLAN.md §7 notu):
   // +rotation.x, -Z'ye bakan ön kenarı yukarı kaldırır. Grup pitch'inden ayrı
   // sabit ofsettir; tutum açısıyla çift sayılmaz.
   const incidenceRad = THREE.MathUtils.degToRad(6);
   const dihedralRad = THREE.MathUtils.degToRad(3);
-  const makeWingHalf = (side: 1 | -1): { wingGroup: THREE.Group; aileronPivot: THREE.Group } => {
+  const innerSpanM = 2.8;
+  const outerSpanM = 4.7; // 2,8→7,5 m
+  const outerSweepTipM = 0.35;
+
+  // İnceltilen prizma: BoxGeometry köşeleri x oranına göre aynı dönüşümle ölçeklenir
+  // (yinelenen köşeler aynı noktada aynı sonuç alır; güvenli). sweep doğrusal +z.
+  const taperedBox = (
+    spanM: number,
+    rootChordM: number,
+    tipChordM: number,
+    rootThicknessM: number,
+    tipThicknessM: number,
+    sweepTipM: number,
+    side: 1 | -1,
+  ): THREE.BufferGeometry => {
+    const geometry = new THREE.BoxGeometry(spanM, rootThicknessM, rootChordM);
+    geometry.translate((side * spanM) / 2, 0, 0);
+    const positions = geometry.getAttribute('position');
+    for (let i = 0; i < positions.count; i++) {
+      const u = Math.abs(positions.getX(i)) / spanM;
+      positions.setY(i, (positions.getY(i) * (rootThicknessM + (tipThicknessM - rootThicknessM) * u)) / rootThicknessM);
+      positions.setZ(i, (positions.getZ(i) * (rootChordM + (tipChordM - rootChordM) * u)) / rootChordM + sweepTipM * u);
+    }
+    geometry.computeVertexNormals();
+    return geometry;
+  };
+
+  const makeWingHalf = (
+    side: 1 | -1,
+  ): { wingGroup: THREE.Group; flexPivot: THREE.Group; aileronPivot: THREE.Group } => {
     const wingGroup = new THREE.Group();
     wingGroup.position.set(0, fuselageY + 0.3, -0.5);
     wingGroup.rotation.x = incidenceRad;
     wingGroup.rotation.z = side * dihedralRad;
 
-    const wingGeometry = new THREE.BoxGeometry(7.5, 0.1, 1.05);
-    wingGeometry.translate(side * 3.75, 0, 0);
-    wingGroup.add(new THREE.Mesh(wingGeometry, white));
+    // İç parça: kök→2,8 m (kiriş 1,15→0,8, kalınlık 0,14→0,10).
+    wingGroup.add(new THREE.Mesh(taperedBox(innerSpanM, 1.15, 0.8, 0.14, 0.1, 0, side), white));
 
-    // Turuncu uç kapağı: kanat ucundaki son 0.9 m (wingGroup dihedral'i miras alır).
-    const tipGeometry = new THREE.BoxGeometry(0.9, 0.12, 1.07);
-    tipGeometry.translate(side * 7.05, 0, 0);
-    wingGroup.add(new THREE.Mesh(tipGeometry, accent));
+    // İç parça firar kenarında flap: sabit ~8° droop (rotation.x + = art kenar aşağı).
+    const flapPivot = new THREE.Group();
+    flapPivot.position.set(side * 1.4, -0.01, 0.46);
+    flapPivot.rotation.x = THREE.MathUtils.degToRad(8);
+    const flapGeometry = new THREE.BoxGeometry(2.3, 0.05, 0.27);
+    flapGeometry.translate(0, 0, 0.135);
+    flapPivot.add(new THREE.Mesh(flapGeometry, white));
+    wingGroup.add(flapPivot);
 
+    // Dış parça flex pivotunun çocuğu: 2,8→7,5 m (kiriş→0,55, kalınlık→0,06, uç +0,35 z süpürme).
+    const flexPivot = new THREE.Group();
+    flexPivot.position.set(side * innerSpanM, 0, 0);
+    flexPivot.add(new THREE.Mesh(taperedBox(outerSpanM, 0.8, 0.55, 0.1, 0.06, outerSweepTipM, side), white));
+
+    // Turuncu uç şeridi: dış parçanın son 0,9 m'si (ana parçayla aynı inceltme/süpürme, hafif taşkın).
+    const tipSpanM = 0.9;
+    const tipStartU = (outerSpanM - tipSpanM) / outerSpanM;
+    const tipMesh = new THREE.Mesh(
+      taperedBox(
+        tipSpanM,
+        (0.8 + (0.55 - 0.8) * tipStartU) * 1.03,
+        0.55 * 1.03,
+        (0.1 + (0.06 - 0.1) * tipStartU) * 1.15,
+        0.06 * 1.15,
+        outerSweepTipM * (1 - tipStartU),
+        side,
+      ),
+      accent,
+    );
+    tipMesh.position.set(side * (outerSpanM - tipSpanM), 0, outerSweepTipM * tipStartU);
+    flexPivot.add(tipMesh);
+
+    // Winglet: uçta yukarı, hafif dışa cant'li turuncu kanatçık.
+    const winglet = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.42, 0.5), accent);
+    winglet.position.set(side * (outerSpanM - 0.05), 0.19, outerSweepTipM);
+    winglet.rotation.z = -side * 0.16;
+    flexPivot.add(winglet);
+
+    // Aileron: mevcut pivot deseni, flex pivotunun çocuğu (lokal x 2,8 m kayık).
     const aileronPivot = new THREE.Group();
-    aileronPivot.position.set(side * 6.25, 0, 0.52);
+    aileronPivot.position.set(side * 3.45, 0, 0.2); // yüzey 0,20-0,58: firar kenarıyla hizalı, menteşe kanat içinde
     const aileronGeometry = new THREE.BoxGeometry(2.1, 0.07, 0.38);
     aileronGeometry.translate(0, 0, 0.19);
     aileronPivot.add(new THREE.Mesh(aileronGeometry, white));
-    wingGroup.add(aileronPivot);
-    return { wingGroup, aileronPivot };
+    flexPivot.add(aileronPivot);
+    wingGroup.add(flexPivot);
+    return { wingGroup, flexPivot, aileronPivot };
   };
   const rightWing = makeWingHalf(1);
   const leftWing = makeWingHalf(-1);
   group.add(rightWing.wingGroup);
   group.add(leftWing.wingGroup);
 
-  const stabilizer = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.09, 0.65), white);
-  stabilizer.position.set(0, fuselageY + 0.15, 2.78);
+  // Kanat kökü kaportası: basık sfer, kök eklemini örter.
+  const rootFairing = new THREE.Mesh(new THREE.SphereGeometry(0.6, 12, 8), white);
+  rootFairing.scale.set(2.6, 0.32, 1.05);
+  rootFairing.position.set(0, fuselageY + 0.28, -0.5);
+  group.add(rootFairing);
+
+  // T-kuyruk: süpürülmüş dikey yüzgeç (tepe geriye +0,3 m, kiriş incelir) + tepede stabilizatör.
+  const finGeometry = new THREE.BoxGeometry(0.09, 1.25, 0.95);
+  const finPositions = finGeometry.getAttribute('position');
+  for (let i = 0; i < finPositions.count; i++) {
+    const t = (finPositions.getY(i) + 0.625) / 1.25; // 0 alt → 1 üst
+    finPositions.setZ(i, finPositions.getZ(i) * (1 - 0.25 * t) + 0.3 * t);
+  }
+  finGeometry.computeVertexNormals();
+  const fin = new THREE.Mesh(finGeometry, white);
+  fin.position.set(0, fuselageY + 0.62, 2.88);
+  group.add(fin);
+
+  const finBand = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.15, 0.68), accent);
+  finBand.position.set(0, fuselageY + 1.13, 3.14);
+  group.add(finBand);
+
+  const stabilizer = new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.07, 0.55), white);
+  stabilizer.position.set(0, fuselageY + 1.25, 3.02);
   group.add(stabilizer);
 
   const elevatorPivot = new THREE.Group();
-  elevatorPivot.position.set(0, fuselageY + 0.15, 3.1);
-  const elevatorGeometry = new THREE.BoxGeometry(3.2, 0.07, 0.38);
-  elevatorGeometry.translate(0, 0, 0.19);
+  elevatorPivot.position.set(0, fuselageY + 1.25, 2.98); // yüzey 2,98-3,32: stabilizatör firarıyla hizalı
+  const elevatorGeometry = new THREE.BoxGeometry(2.9, 0.06, 0.34);
+  elevatorGeometry.translate(0, 0, 0.17);
   elevatorPivot.add(new THREE.Mesh(elevatorGeometry, white));
   group.add(elevatorPivot);
 
-  const fin = new THREE.Mesh(new THREE.BoxGeometry(0.09, 1.15, 1.05), white);
-  fin.position.set(0, fuselageY + 0.57, 2.82);
-  group.add(fin);
-
-  const finBand = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.15, 1.07), accent);
-  finBand.position.set(0, fuselageY + 1.08, 2.82);
-  group.add(finBand);
-
+  // Dümen: yüzgeç arkası alt kısımda (elevator deseniyle aynı pivot zinciri).
   const rudderPivot = new THREE.Group();
-  rudderPivot.position.set(0, fuselageY + 0.57, 3.34);
-  const rudderGeometry = new THREE.BoxGeometry(0.07, 1.05, 0.42);
-  rudderGeometry.translate(0, -0.03, 0.21);
+  rudderPivot.position.set(0, fuselageY + 0.5, 3.02); // yüzey 3,02-3,38: yüzgeç firarıyla hizalı
+  const rudderGeometry = new THREE.BoxGeometry(0.06, 0.8, 0.36);
+  rudderGeometry.translate(0, -0.04, 0.18);
   rudderPivot.add(new THREE.Mesh(rudderGeometry, white));
   group.add(rudderPivot);
 
-  const wheelGeometry = new THREE.CylinderGeometry(0.19, 0.19, 0.13, 20);
-  wheelGeometry.rotateZ(Math.PI / 2);
-  const wheel = new THREE.Mesh(wheelGeometry, dark);
-  wheel.position.set(0, -0.41, -0.35); // alt kenar ~-0.6 m (temas payının görsel karşılığı)
+  // Tekerlek: torus lastik + hub; alt kenar tam -0,60 m (temas payının görsel karşılığı).
+  const wheel = new THREE.Group();
+  wheel.position.set(0, -0.385, -0.35); // -0,385 - (0,16 + 0,055) = -0,60
+  const tyreGeometry = new THREE.TorusGeometry(0.16, 0.055, 6, 16);
+  tyreGeometry.rotateY(Math.PI / 2);
+  wheel.add(new THREE.Mesh(tyreGeometry, dark));
+  const hubGeometry = new THREE.CylinderGeometry(0.09, 0.09, 0.15, 12);
+  hubGeometry.rotateZ(Math.PI / 2);
+  wheel.add(new THREE.Mesh(hubGeometry, white));
   group.add(wheel);
+
+  // Burun pitotu: ince silindir, burun ucundan ileriye.
+  const pitotGeometry = new THREE.CylinderGeometry(0.016, 0.016, 0.5, 6);
+  pitotGeometry.rotateX(Math.PI / 2);
+  const pitot = new THREE.Mesh(pitotGeometry, dark);
+  pitot.position.set(0, fuselageY + 0.08, -3.62);
+  group.add(pitot);
+
+  // Kuyruk gövdesinde turuncu halka (profil yarıçapı z=2,4'te 0,28).
+  const tailRing = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.03, 5, 20), accent);
+  tailRing.position.set(0, fuselageY + 0.08, 2.4);
+  group.add(tailRing);
+
+  // Anten: gövde üstünde geriye eğik küçük kanatçık.
+  const antenna = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.24, 0.15), dark);
+  antenna.position.set(0, fuselageY + 0.62, 0.95);
+  antenna.rotation.x = THREE.MathUtils.degToRad(20);
+  group.add(antenna);
 
   return {
     group,
     elevatorPivot,
     aileronLeftPivot: leftWing.aileronPivot,
     aileronRightPivot: rightWing.aileronPivot,
+    flexLeftPivot: leftWing.flexPivot,
+    flexRightPivot: rightWing.flexPivot,
     rudderPivot,
   };
 }
@@ -994,6 +1109,28 @@ export function createWorld(container: HTMLElement): WorldHandle {
   let smoothedRollRad = 0;
   let smoothedYawRad = 0;
 
+  // Kanat esnekliği yay durumu (açı/hız derece biriminde; hedef ve kırpma PLAN.md §7).
+  const flexLeft = { angleDeg: 0, velocityDegS: 0 };
+  const flexRight = { angleDeg: 0, velocityDegS: 0 };
+
+  // Yay-sönüm yarı örtük Euler: önce hız, sonra açı; açı [-10°, +18°] kırpılır.
+  function stepWingFlex(
+    flex: { angleDeg: number; velocityDegS: number },
+    targetDeg: number,
+    flexDt: number,
+  ): void {
+    const omegaRadS = Math.PI * 2 * 1.1;
+    const accelDegS2 =
+      omegaRadS * omegaRadS * (targetDeg - flex.angleDeg) - 2 * 0.18 * omegaRadS * flex.velocityDegS;
+    flex.velocityDegS += accelDegS2 * flexDt;
+    flex.angleDeg += flex.velocityDegS * flexDt;
+    const clampedDeg = THREE.MathUtils.clamp(flex.angleDeg, -10, 18);
+    if (clampedDeg !== flex.angleDeg) {
+      flex.angleDeg = clampedDeg;
+      flex.velocityDegS = 0; // sınırda dışa hız birikmesin
+    }
+  }
+
   function syncGlider(state: FlightState, input: Input, dt: number): void {
     gliderRig.group.position.set(state.pos.x, state.pos.y, state.pos.z);
 
@@ -1022,6 +1159,28 @@ export function createWorld(container: HTMLElement): WorldHandle {
     gliderRig.aileronRightPivot.rotation.x = -smoothedRollRad;
     gliderRig.aileronLeftPivot.rotation.x = smoothedRollRad;
     gliderRig.rudderPivot.rotation.y = smoothedYawRad;
+
+    // Kanat esnekliği: yük faktörüyle simetrik bükülme + yatışla asimetrik fark (PLAN.md §7).
+    // rotation.z = side * açı (pozitif açı = uç yukarı); aileronlar flex'in çocuğu, kendi rotation.x'i aynen.
+    const flexDt = Number.isFinite(dt) && dt > 0 ? Math.min(dt, 0.05) : 0;
+    let flexRightTargetDeg = -2;
+    let flexLeftTargetDeg = -2;
+    if (state.mode === 'flying') {
+      const clNominal = THREE.MathUtils.clamp(CONFIG.clPerAoaDeg * state.aoaDeg, CONFIG.clMin, CONFIG.clMax);
+      const cl = state.stalled ? clNominal * CONFIG.stalledClFactor : clNominal;
+      const loadFactor =
+        (0.5 * CONFIG.airDensity * state.velocity * state.velocity * CONFIG.wingAreaM2 * cl) /
+        (CONFIG.massKg * CONFIG.gravity);
+      const symDeg =
+        THREE.MathUtils.clamp((loadFactor - 1) * 7, -8, 16) + THREE.MathUtils.clamp(state.thermalLift, 0, 6) * 0.5;
+      const asymDeg = smoothedRollRad * 20;
+      flexRightTargetDeg = symDeg - asymDeg;
+      flexLeftTargetDeg = symDeg + asymDeg;
+    } // flying değilse: yerde -2° droop, asimetri 0
+    stepWingFlex(flexRight, flexRightTargetDeg, flexDt);
+    stepWingFlex(flexLeft, flexLeftTargetDeg, flexDt);
+    gliderRig.flexRightPivot.rotation.z = THREE.MathUtils.degToRad(flexRight.angleDeg);
+    gliderRig.flexLeftPivot.rotation.z = -THREE.MathUtils.degToRad(flexLeft.angleDeg);
 
     const groundY = heightAt(state.pos.x, state.pos.z);
     const { dhdx, dhdz } = gradientAt(state.pos.x, state.pos.z);

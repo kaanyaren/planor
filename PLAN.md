@@ -410,19 +410,29 @@ Test 4/5 ve manuel "işaret kontrolü" bunu yakalar; tablo değişirse testler g
 
 | Parça | Geometri | Not |
 |---|---|---|
-| Gövde | Uzun kapsül/koni bileşimi, burun sivri, kuyruğa incelir | Beyaz, metalikliği düşük |
-| Ana kanat | İnce, uzun, hafif V (dihedral ~3°) | Uçlara doğru incelir |
-| Kanatçıklar | Kanat uçlarına yakın iki parça | Roll girdisiyle ters yönlü ±20° döner |
-| Yatay stabilizer + irtifa dümeni | Kuyrukta küçük kanat | Pitch girdisiyle ±20° döner |
-| Dikey stabilizer + istikamet dümeni | Kuyrukta yüzgeç | Yaw girdisiyle ±20° döner |
-| Kanopi | Yarım küre, koyu yarı saydam | Kokpit hissi |
-| İniş takımı | Küçük tekerlek (silindir) | Zemin temasında görsel dayanak; 0.6 m temas payı bunun karşılığıdır |
+| Gövde | `LatheGeometry` profil (~12 nokta, 20 segment, `rotateX(π/2)` ile eksen Z): burun z=-3,4 r→0, kokpit civarı maks ~0,63, kuyruk z~+3,5 r→küçük | Beyaz, metalikliği düşük |
+| Kanopi | Alçaltılmış uzun kubbe (yarım sfer, ince/uzun ölçekli) + gövdeye oturan iki çerçeve halkası | Koyu yarı saydam; alt yarı gövde içinde |
+| İç kanat | Kökten 2,8 m'ye incelen prizma (kiriş 1,15→0,8 m, kalınlık 0,14→0,10 m); kök grubunda incidence +6° ve dihedral 3° | Firar kenarında sabit ~8° droop'lu flap pivotu |
+| Dış kanat | x=side·2,8 m'deki flex pivotunun çocuğu; 2,8→7,5 m inceltme (kiriş→0,55, kalınlık→0,06, uçta +0,35 m z süpürme) | Turuncu uç şeridi (son 0,9 m) + yukarı winglet; inceltme kutu köşelerini x oranıyla ölçekler |
+| Kanatçıklar | Dış parçada, flex pivotunun çocuğu iki parça | Roll girdisiyle ters yönlü ±20° döner; kendi `rotation.x` deseni aynen |
+| T-kuyruk | Süpürülmüş dikey yüzgeç + tepede yatay stabilizatör (span ~3,0 m), turuncu fin bandı | İrtifa dümeni tepede, istikamet dümeni yüzgeç arkası alt kısımda; ikisi de ±20° |
+| İniş takımı | Tekerlek: torus lastik + hub silindir | Alt kenar tam -0,60 m; temas payının görsel karşılığı |
+| Detay | Burun pitotu (ince silindir), kuyruk gövdesinde turuncu halka (torus, profil yarıçapına oturur), anten, basık sfer kanat kökü kaportası | Toplam planör ≤ ~2k üçgen |
 
 Kontrol yüzeyi açıları çubuk sapmasından sürülür (kare başına `lerp(x, y, 1 − exp(−dt/0.08))` ile yumuşatılır):
 elevator `input.pitch · 20°`, kanatçıklar ters yönlü `∓input.roll · 20°`, dümen `input.yaw · 20°`.
 Nötr çubukta yüzey sapması sıfırdır; kanat görsel hücum açısı, trim (+6°) ile uyumlu sabit bir eğimle kurulur.
 
-Ölçek: gerçek planör yaklaşık 15 m kanat açıklığı, 6.8 m uzunluk. Sahne birimleri metredir.
+**Kanat esnekliği (yalnızca görsel, `syncGlider`):** flex pivotları yük faktörüne göre yay-sönümle bükülür;
+fiziğe etki etmez. `clNom = clamp(CONFIG.clPerAoaDeg·aoaDeg, CONFIG.clMin, CONFIG.clMax)`;
+`cl = stalled ? clNom·CONFIG.stalledClFactor : clNom`; `n = 0,5·ρ·v²·S·cl/(m·g)` (sabitler `CONFIG`).
+Hedef: `sym = clamp((n−1)·7, −8, 16) + clamp(thermalLift, 0, 6)·0,5`, `asym = smoothedRollRad·20`,
+sağ hedef `sym − asym`, sol hedef `sym + asym`; `mode ≠ 'flying'` ise hedefler −2° (yerde droop, asimetri 0).
+Yay: yarı örtük Euler, `ω = 2π·1,1`, `ζ = 0,18`; `dt` sonlu/pozitif değilse 0, `dt ≤ 0,05` kırpılır;
+bükülme açısı [−10°, +18°] kırpılır. Atama `pivot.rotation.z = side·angleRad` (pozitif açı = uç yukarı);
+kanatçık pivotları flex'in çocuğudur, kendi `rotation.x` atamaları aynen kalır.
+
+Ölçek: gerçek planör yaklaşık 15 m kanat açıklığı (yarı kanat 7,5 m), gövde burun-kuyruk ~6,9 m. Sahne birimleri metredir.
 
 ## 8. Kontroller, girdi kenar durumları ve HUD
 
@@ -522,7 +532,7 @@ Yaklaşma rehberi yardım metninde yazar: hedef hız 80–90 km/h, sink < 1.5 m/
 |---|---|
 | FPS | 60 (orta seviye laptop) (ölçüldü: 60,1 fps preview build) |
 | Arazi üçgeni | ≤ 150k (256×256 = 131k) |
-| Planör + termal silindirleri/halkaları + instanced puff'lar (kümülüs + spiral) | ≤ 9k üçgen |
+| Planör (≤ ~2k üçgen) + termal silindirleri/halkaları + instanced puff'lar (kümülüs + spiral) | ≤ 9k üçgen |
 | Ağaçlar | 3 draw call (gövde + ladin + yapraklı `InstancedMesh`), ~2300 ağaç, ≤ 60k üçgen (açık silindir gövde 5 seg, açık koni ladin 6 seg, icosahedron yapraklı; ~180 küme, tohumlu yerleşim, ovada/termalde/eğimde/plajda/çayda yok) |
 | Dekoratif bulutlar | sprite (her biri 2 üçgen, ~25 draw call; termal başına sprite yok, termali kümülüs + spiral işaretler) |
 | Pixel ratio | ≤ 2 (`min(devicePixelRatio, 2)`), anti-aliasing açık |
