@@ -1,0 +1,41 @@
+{
+  "startedAt": "2026-12-15T08:06:07.164Z",
+  "demMissingTiles": [],
+  "satMissing": [],
+  "dem": {
+    "min": -3,
+    "max": 2273,
+    "bytes": 12445202
+  },
+  "satTemplate": "https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2020_3857/default/GoogleMapsCompatible/14/{y}/{x}.jpg",
+  "sat": {
+    "z": 14,
+    "xMin": 9982,
+    "xMax": 10018,
+    "yMin": 6127,
+    "yMax": 6158,
+    "source": "https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2020_3857/default/GoogleMapsCompatible/14/{y}/{x}.jpg",
+    "attribution": "Sentinel-2 (ESA) / EOX",
+    "downloaded": 1184,
+    "skipped": 0,
+    "missingCount": 0
+  },
+  "overpassEndpoint": "https://overpass-api.de/api/interpreter",
+  "buildings": {
+    "chunks": 82,
+    "count": 26266,
+    "endpoint": "https://overpass-api.de/api/interpreter"
+  },
+  "sanity": {
+    "originLonLat": [
+      39.7225,
+      41.005
+    ],
+    "originElevM": 26,
+    "demMinM": -3,
+    "demMaxM": 2273,
+    "demBytes": 12445202,
+    "expectedBytes": 12445202
+  },
+  "durationSec": 82.121
+}

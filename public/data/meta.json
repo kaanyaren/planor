@@ -1,0 +1,31 @@
+{
+  "originLon": 39.7225,
+  "originLat": 41.005,
+  "metersPerDegLon": 84007.89686335066,
+  "metersPerDegLat": 110540,
+  "xMin": -32000,
+  "xMax": 35000,
+  "zMin": -28500,
+  "zMax": 29500,
+  "dem": {
+    "spacingM": 25,
+    "w": 2681,
+    "h": 2321,
+    "file": "dem.bin"
+  },
+  "sat": {
+    "z": 14,
+    "xMin": 9982,
+    "xMax": 10018,
+    "yMin": 6127,
+    "yMax": 6158,
+    "source": "https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2020_3857/default/GoogleMapsCompatible/14/{y}/{x}.jpg",
+    "attribution": "Sentinel-2 (ESA) / EOX"
+  },
+  "sources": {
+    "dem": "SRTM/AWS Terrain Tiles (SRTM public domain; Mapzen attribution)",
+    "sat": "Sentinel-2 (ESA) via EOX WMTS s2cloudless",
+    "osm": "© OpenStreetMap contributors (ODbL)"
+  },
+  "buildingRadiusM": 14000
+}

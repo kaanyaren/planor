@@ -443,11 +443,11 @@ describe('test 8 — iniş yuvarlanması', () => {
 });
 
 describe('test 9 — dünya sınırı', () => {
-  // PLAN test 9'da batı bacağı 120 adımda x<3600 der; dt=1/60 ve v≤75 ile 120 adım en fazla
-  // 150 m gider (<300 m gereken), bu yüzden yön/sınır iddiaları ek adım sorunsuz korunur.
-  it('x sınırı: doğuda 3900\'e kırpılır, batıda 3600 altına döner', () => {
+  // Sınır 30000 m'ye büyüdüğünden dönüş bacağı uyarı sınırının (27000 m) altına inmek için
+  // >3000 m kat eder; adım sayısı bu mesafeye göre artırıldı, yön/sınır iddiaları aynı.
+  it('x sınırı: doğuda 30000\'e kırpılır, batıda 27000 altına döner', () => {
     const s = createInitialState(flatEnv);
-    s.pos = { x: 3890, y: 2000, z: 0 };
+    s.pos = { x: 29990, y: 2000, z: 0 };
     s.headingDeg = 90;
     s.velocity = 25;
     s.gammaDeg = CONFIG.spawnGammaDeg;
@@ -460,14 +460,14 @@ describe('test 9 — dünya sınırı', () => {
     s.headingDeg = 270;
     stepMany(s, NEUTRAL, 120);
     expect(s.pos.x).toBeLessThan(CONFIG.worldLimitM);
-    stepMany(s, NEUTRAL, 780);
+    stepMany(s, NEUTRAL, 12000);
     expect(s.pos.x).toBeLessThan(CONFIG.worldWarnLimitM);
     expect(s.outOfBounds).toBe(false);
   });
 
-  it('z sınırı: güneyde 3900\'e kırpılır, kuzeyde 3600 altına döner', () => {
+  it('z sınırı: güneyde 30000\'e kırpılır, kuzeyde 27000 altına döner', () => {
     const s = createInitialState(flatEnv);
-    s.pos = { x: 0, y: 2000, z: 3890 };
+    s.pos = { x: 0, y: 2000, z: 29990 };
     s.headingDeg = 180;
     s.velocity = 25;
     s.gammaDeg = CONFIG.spawnGammaDeg;
@@ -480,7 +480,7 @@ describe('test 9 — dünya sınırı', () => {
     s.headingDeg = 0;
     stepMany(s, NEUTRAL, 120);
     expect(s.pos.z).toBeLessThan(CONFIG.worldLimitM);
-    stepMany(s, NEUTRAL, 780);
+    stepMany(s, NEUTRAL, 12000);
     expect(s.pos.z).toBeLessThan(CONFIG.worldWarnLimitM);
     expect(s.outOfBounds).toBe(false);
   });

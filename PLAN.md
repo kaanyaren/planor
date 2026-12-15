@@ -17,9 +17,10 @@ Oyuncu, bir planörü havada başlatır; motor gücü yoktur. Uçuş; yerçekimi
 termal (yükselen sıcak hava kolonu) kullanarak havada kalma becerisine dayanır. Amaç hissi:
 "termali bul, yüksel, uzak hedefe süzül, yumuşak iniş yap."
 
-İlk oynanabilir sürüm (MVP) tek vadide geçer: prosedürel arazi, birkaç termal kolonu, prosedürel
-planör modeli, takip kamerası ve uçuş göstergeleri (HUD). Masaüstü klavyesi hedeflenir; mobil
-yalnızca uyarı gösterir (bölüm 8).
+İlk oynanabilir sürüm (MVP) gerçek Trabzon bölgesinde geçer: bake edilmiş DEM arazisi, Sentinel-2
+uydu dokuları, OSM bina footprint'leri, birkaç termal kolonu, prosedürel planör modeli, takip
+kamerası ve uçuş göstergeleri (HUD). Masaüstü klavyesi hedeflenir; mobil yalnızca uyarı gösterir
+(bölüm 8).
 
 ## 2. Hedefler ve hedef dışı
 
@@ -31,17 +32,17 @@ yalnızca uyarı gösterir (bölüm 8).
    Eller serbest (nötr çubuk) planör en iyi süzülüşe yakın uçar; oyuncu yalnızca düzeltme yapar.
 4. Yumuşak iniş ve çarpma ayrımı; uçuş istatistikleri (süre, yatay mesafe, azami irtifa MSL).
 5. 60 FPS hedefi, orta seviye dizüstü donanımında.
-6. Sunucu/telemetri yok; uygulama yalnızca kendi statik dosyalarını ister, oyun sırasında ağ isteği yapmaz ve veri göndermez.
+6. Sunucu/telemetri yok; runtime yalnızca kendi statik verisini çeker (bake edilmiş DEM, uydu dokuları ve bina chunk'ları) ve veri göndermez; canlı dış tile servisi isteği yoktur.
 7. Klavye düzeni fark etmeksizin (Türkçe Q/F, AZERTY) aynı fiziksel tuşlar aynı işi yapar.
-8. Trabzon morfolojisini taklit eden prosedürel şehir (binalar, yollar, landmark'lar, tek 2048×2048 zemin dokusu) — gerçek uydu/harita verisi kullanılmadan (bölüm 6).
+8. Gerçek Trabzon bölgesi üzerinde uçuş: bake edilmiş DEM (25 m), Sentinel-2 uydu dokuları ve OSM bina footprint'leri (bölüm 6).
 
 ### Hedef dışı (MVP'de yok)
 
 - Motorlu uçuş, pervane, yakıt.
 - Çok oyunculu / ağ kodu.
 - Gerçek CFD (hesaplamalı akışkanlar dinamiği), sertifikalı eğitim cihazı doğruluğu.
-- Gerçek uydu/tile/harita verisi (Cesium/Google tiles, lisanslı harita verisi) ve gerçek Trabzon haritasının kopyalanması — Trabzon morfolojisi yalnızca prosedürel taklit edilir; dış asset ve ağ isteği yoktur (bölüm 6).
-- Dış 3D model, doku, ses ve font dosyaları — her şey prosedürel üretilir (zemin dokusu runtime canvas'tır, bölüm 6), font sistem fontudur.
+- Runtime'da canlı tile/harita servisi çekme (Cesium/Google tiles gibi dış servisler) — uydu ve arazi verisi offline bake edilir ve repoda statik dosya olarak sunulur; runtime yalnızca kendi statik verisini çeker (bölüm 6).
+- Dış 3D model, ses ve font dosyaları — planör modeli prosedürel üretilir, zemin kaplaması bake edilmiş uydu dokularıdır (bölüm 6), font sistem fontudur.
 - Rüzgâr alanı ve yamaç kaldırma (sonraki aşama, bölüm 14); ayar kaydırıcıları (sliders).
 - Akrobasi (loop/takla), spin modeli. Stall + yatışta planör burun düşürerek spiral dalışa girebilir; bu davranış kabul edilir, gerçek spin simüle edilmez.
 - Dokunmatik uçuş kontrolleri. (Kamera sürükleme pointer ile çalışır, bölüm 8.)
@@ -58,7 +59,8 @@ yalnızca uyarı gösterir (bölüm 8).
 | 3D motor | **Three.js (WebGL)** | Tarayıcı standardı, su katılmamış WebGL kodundan çok daha hızlı geliştirme. `three` + `@types/three` eşleşen sürümlerle kurulur, `package-lock.json`'a sabitlenir |
 | Fizik | **Özel uçuş modeli** | Rapier/cannon-es katı cisim motorları uçuşa uygun değildir; lift/drag hesabı saf fonksiyondur ve birim test edilebilir |
 | Test | **Vitest** | Sadece uçuş modelinin saf fonksiyonları test edilir |
-| Dağıtım | Statik dosyalar | Herhangi bir statik host; sunucu kodu yok |
+| Veri bake | **`scripts/bake-trabzon.mjs` (Node) + `pngjs` (devDependency)** | DEM, uydu dokuları ve OSM bina verisi offline bake edilir (`npm run bake:data`); `pngjs` yalnızca bake aracıdır — gerekçe: Node'da PNG decoder yoktur (AWS terrarium tile'ları PNG'dir). Runtime bundle'ına girmez |
+| Dağıtım | Statik dosyalar | Herhangi bir statik host; sunucu kodu yok. Bake verisi `public/data` + `public/sat` altında statik dosyalarla birlikte sunulur |
 
 Tarayıcı tabanı: güncel evergreen (Chrome/Firefox/Safari/Edge son iki ana sürüm), ES modülleri ve WebGL şarttır.
 Three.js lisansı MIT'dir; bağımlılık dosyaları lisans açısından ek engel çıkarmaz.
@@ -71,7 +73,7 @@ Three.js lisansı MIT'dir; bağımlılık dosyaları lisans açısından ek enge
 | Babylon.js | Three.js ile aynı işi yapar, ekosistemi ve örnek sayısı daha az |
 | Unity WebGL export | Çıktı ~10 MB+, açılış yavaş, build ağır; bu ölçekte gerek yok |
 | Rapier / cannon-es | Sürtünmeli katı cisim simüle eder; aerodinamik kuvvet modeli yine elle yazılır, motor ölü ağırlık kalır |
-| Cesium / gerçek arazi | Ağ verisi + lisans + performans maliyeti; prosedürel arazi MVP için yeter |
+| Cesium / canlı gerçek arazi tile servisi | Runtime'da canlı tile çekme yok; gerçek veri offline bake edilir, runtime yalnızca kendi statik dosyalarını çeker. Cesium runtime ağırlığı gerekmez |
 | Ses dosyaları | WebAudio ile prosedürel rüzgâr sesi yeterli ve lisanssız |
 
 ## 4. Mimari
@@ -84,11 +86,16 @@ Arazi örnekleyicisi (`terrainAt`) `world.ts`'te üretilir ve `env` olarak fizi�
 ```
 index.html            Boş kabuk: #app canvas (aria-label) + HUD kökü; WebGL yoksa açıklama metni
 src/
-  main.ts             Boot, oyun döngüsü (RAF), kamera, girdi, resize, görünürlük/blur yönetimi
+  main.ts             Boot (DEM+meta yükleme, progress'li loading overlay), oyun döngüsü (RAF), kamera, girdi, resize, görünürlük/blur yönetimi
   flightModel.ts      Saf uçuş fiziği: durum, adım fonksiyonu, durum geçişleri, termal alanı, env arayüzü
-  world.ts            Three.js sahnesi: yükseklik alanı + arazi mesh'i, planör modeli, ışık, sis,
-                      termal görselleri, blob gölge, terrainAt örnekleyicisi
-  hud.ts              DOM göstergeleri: hız, irtifa, vario, pusula, süzülüş oranı, uyarılar, overlay'ler
+  world.ts            Three.js sahnesi: DEM örnekleyicisi (terrainAt), arazi chunk'ları (LOD+skirt, sat doku),
+                      OSM bina chunk'ları, planör modeli, ışık, sis, termal görselleri, blob gölge
+  hud.ts              DOM göstergeleri: hız, irtifa, vario, pusula, süzülüş oranı, uyarılar, overlay'ler, loading göstergesi
+scripts/
+  bake-trabzon.mjs    Offline bake aracı (Node): DEM + sat tile'ları + OSM bina chunk'larını üretir
+public/
+  data/               Bake çıktısı: dem.bin, meta.json, buildings/b_{cx}_{cz}.json (üretilmiş veri, elle düzenlenmez)
+  sat/14/{x}/{y}.jpg  Bake çıktısı: Sentinel-2 z14 uydu tile'ları (üretilmiş veri)
   style.css           HUD ve overlay stilleri (sistem fontu, harici font yok)
   flightModel.test.ts Vitest birim testleri
 vite.config.ts        base: './' — dist/ herhangi bir alt yoldan (GitHub Pages proje sitesi dahil) açılır
@@ -195,7 +202,7 @@ crashReason:  string | null   yalnızca 'crashed' modunda dolu (bölüm 5 zemin 
 | Uçuş yolu açısı γ | [−70°, +45°] | |
 | Hız v | [0, 75] m/s | Üstünde kırpılır; sürükleme normal dalışta dengeyi çok altında kurar |
 | İniş eşikleri | sink ≤ 2.0 m/s, \|roll\| ≤ 12°, pitch ≥ −8°, eğim ≤ 15° | Sink = −varioTotal |
-| Dünya sınırı | \|x\|, \|z\| ≤ 3900 m | 3600 m üstünde HUD uyarısı |
+| Dünya sınırı | `worldLimitM` 30000 m; `worldWarnLimitM` 27000 m | \|x\|, \|z\| ≤ 30000 m konum kırpma; 27000 m üstünde HUD uyarısı. İlgili test aralıkları (test 9) aynı değişiklikte test dosyasıyla birlikte güncellenir |
 | Termal tavanı | 1800 m AGL; toplam katkı ≤ 6 m/s | Üst zarf 1400–1800 m arasında söner; yatay falloff süper-gauss `exp(-(d/r)^4)` (bölüm 6) |
 | Yer yuvarlanması sönümü | τ = 0.7 s, v < 0.1 → 0 | Üstel sönüm; ~25 m'de durur |
 | Yuvarlanma freni | `rolloutBrakeTauS` 0.25 s | Pitch girdisi ≥ 0.5 ise τ = 0.25 s, değilse τ = 0.7 s (S/↓ çekmek = fren) |
@@ -249,7 +256,7 @@ yuvarlanmayı işler (aşağıda).
    `varioTotal = varioAero + thermalLift`. Termal hava kütlesini yükselttiği için konuma eklenir; α ve v'ye
    etkisi MVP'de yoktur (bilinçli basitleştirme).
 8. **Konum (H):** `vh = v·cos γ`; `x += sin(ψ)·vh·dt`; `z += −cos(ψ)·vh·dt`; `y += varioTotal·dt`.
-   Sonra sınır kırpma: `x, z ∈ [−3900, 3900]`.
+   Sonra sınır kırpma: `x, z ∈ [−30000, 30000]` (`CONFIG.worldLimitM`).
 9. **İstatistik (I):** `flightTimeS += dt`; `distanceM += vh·dt`; `maxAltM = max(maxAltM, y)`.
 10. **Zemin (J):** `ground = env.terrainAt(x, z)`; `groundY = ground.y` yazılır; `y ≤ ground.y + 0.6` ise `classifyTouchdown` çalışır, sonuç aşağıda.
 
@@ -286,9 +293,10 @@ Temas anında, o alt adımdaki değerlere göre tek karar fonksiyonu (`classifyT
 
 ### Dünya sınırı
 
-Oynanabilir alan |x|, |z| ≤ 3900 m. Konum her adımda bu aralıkta kırpılır (kayma gibi davranır ve heading'i değiştirmez);
-|`x| > 3600` veya `|z| > 3600` ise durum alanlarına `outOfBounds = true` yazılır, HUD "BÖLGE SINIRI — geri dön" gösterir.
-Sınırda arazi fonksiyonu yükselen kenar dağları ürettiği için (bölüm 6) görsel uçurum oluşmaz. Sonsuz dünya yoktur; bu MVP tavanıdır.
+Oynanabilir alan |x|, |z| ≤ 30000 m (`CONFIG.worldLimitM = 30000`). Konum her adımda bu aralıkta kırpılır
+(kayma gibi davranır ve heading'i değiştirmez); |x| > 27000 veya |z| > 27000 (`CONFIG.worldWarnLimitM = 27000`)
+ise durum alanlarına `outOfBounds = true` yazılır, HUD "BÖLGE SINIRI — geri dön" gösterir. DEM kapsama dışı
+noktalarda `terrainAt` analitik yedek yüksekliği döner (bölüm 6). Sonsuz dünya yoktur; bu MVP tavanıdır.
 
 ### Başlangıç koşulu (deterministik)
 
@@ -308,121 +316,64 @@ bit-bit aynı olmalıdır (test 10).
 
 ## 6. Dünya: arazi, termaller, gökyüzü
 
-### Yükseklik alanı (tek kaynak)
+### Bölge ve koordinat sistemi
 
-- Izgara: 8 × 8 km, 256×256 segment → 257×257 köşe, `Float32Array` yükseklik alanı `world.ts`'te bir kez üretilir.
-  Segment sayısı tek sabit (`GRID_N = 256` kalır; şehir dokusu/binaları bu ızgarayı ve `terrainAt` üçgen bölünmesini değiştirmez, fizik aynıdır); FPS gerekçesiyle 192'ye düşmek alanı, mesh'i ve örnekleyiciyi birlikte
-  yeniden üretir (üçü de aynı sabitten türer), fizik eşikleri ve koordinatlar değişmez; his/zihinle daha kaba zemin ödünleşimi kabul edilir.
-  Arazi mesh'i bu alanın köşelerinden kurulur. `terrainAt` aynı ızgarada mesh ile **aynı üçgen bölünmesini** kullanır:
-  her hücre aynı köşegenden iki üçgene ayrılır, örnek noktanın üçgeni seçilip barycentric interpolasyon yapılır.
-  Hücreyi üçgenlere bölen yardımcı işlev hem mesh kurulumunda hem `terrainAt`'te kullanılır; böylece görünen zemin ile
-  çarpışma zemini birebir aynı yüzeydir (çift doğrusal örnekleme köşegen boyunca görsel zeminden sapardı).
-- Gürültü ve yükseklik iskeleti (Trabzon/Pontic: kuzey = −Z = Karadeniz): tohumlu (seed `20261214`) değer
-  gürültüsünden 4 oktav fBm (`valueNoiseAniso`: mevcut `valueNoise`'un x/z frekansları ayrılmış hâli),
-  x'te sık / z'de seyrek hücre (frekanslar `[2,4,8,16] × [1,2,4,8]`) ve z'ye bağlı meander kayması
-  (`mx = x + 280·sin(0,0009z+2) + 120·sin(0,0027z+0,5)`). Son oktav (16) ince detayı korur; fBm mevcut
-  normalize toplamdır. Yükseklik: `u = clamp01((z+2800)/6300)`, `base = 5 + 1750u³`,
-  `ridgeAmp = 60 + 550u²`, `h = base + (fBm−0,5)·ridgeAmp` — kuzeyde kıyı düzlüğü, güneye (z ~ +3000'de
-  ~1500–2000 m sırtlar) yükselen relief. **Vadi oyması (~280 m):** ayrı K-G gürültüsü (fx 10 × fz 2,2,
-  oktav 77, aynı meander ile) maske üretir; oyma `z = −2200..−1000`'de açılır, pre-oyma kot 1200 m
-  üstünde baş duvarında söner, derinlik `base/350` ile ölçeklenir (tavan 280 m). **Deniz platosu:**
-  `h = max(h,0)·smoothstep((z+3000)/700)` ile `z ≤ −3000`'de `h = 0`.
-- **Kenar halkası:** yarıçap > 3000 m'de +650 m'ye kadar çıkar (sınır duvarı hissi, bölüm 5); güney ve
-  yanlarda korunur, kuzeyde (denizde) `smoothstep((z+3400)/900)` çarpanıyla söner.
-- **İniş ovası:** merkez (0,0) çevresinde yarıçap 150 m tam düz, 150–500 m arasında yumuşak geçiş.
-  Düz değer, düzleştirme öncesi merkez yüksekliğidir. Ovanın köşe rengi açık kuru çimdir (iniş alanı görsel işareti).
-- **İniş hedefi görseli:** düz ovanın üstünde +0,25 m'de yalnızca görsel hedef (`terrainAt` ve fizik değişmez, fizik görmez):
-  iki beyaz halka (dış 130/148 m, iç 52/62 m), merkezde turuncu disk (r = 7 m) ve z = ±95 m'de iki eşik barı (26×0,15×3,5 m).
-- `terrainAt(x, z)`: ızgara dışı koordinat en yakın kenar hücresine kırpılır (NaN yok); üçgen interpolasyonlu yükseklik +
-  sonlu farklarla (`±5 m`, aynı örnekleyiciyle) eğim `slopeDeg`. Fizik yalnızca bu arayüzü görür.
-- **Deniz:** ayrı `PlaneGeometry` (16×8 km, `rotateX(−π/2)`), merkez (0, 0,5, −7500): güney kenarı
-  z = −3500'den kuzeye ufka uzanır; koyu yeşil-mavi (0x1d4e4a) `MeshStandardMaterial`, roughness 0,3.
-  Denizde `terrainAt` platosu 0 döndürür; fizik değişmez (temas yine `y ≤ ground.y + 0,6`).
-  Kıyı köpüğü şeridi: `heightAt`'in h = 0,5 m konturu boyunca (x −3900..3900, 100 m adım; her x'te
-  z = −3000'den güneye ilk h > 0,5 noktası) ~35 m genişlikte, y = 0,55'te yarı saydam beyaz şerit;
-  noktası olmayan x'te şerit kopar.
-- Renk (köşe başına, sıra çimen→nemli orman yeşili→çay→kaya→kar→plaj→şehir zemini→ova): ana orman yeşili koyu
-  (0x3a6b35) + hash çimen varyasyonu + nem alanı (`valueNoise(x,z,5,30)`) ile koyu/açık yeşil yamaları;
-  çay: h < 320 m, eğim < 20°, kuzeye bakan yamaçta (`dhdz > 0`) 220 m parsel hash'iyle iki açık yeşil mozaik;
-  kaya `ROCK_HEIGHT_M = 1500` / `ROCK_SLOPE_DEG = 38` (bantlarıyla), kar `SNOW_LINE_M = 1900` (bant 250);
-  plaj: `z < −2400 && h < 2,5` kum rengi; şehir alanında vertex rengi açık gri-bej şehir zeminine çekilir; ovanın özel kuru-çim rengi sonda uygulanır. Doku dosyası yok.
-- Mesh: köşe konumları yükseklik alanından yazılır (`PlaneGeometry` döndürülüp yüksekliği alanla doldurulur).
-  UV: tek prosedürel 2048×2048 zemin dokusu 8×8 km alanı kaplar (3,9 m/px), tekrar yoktur; `CanvasTexture`
-  `flipY=false`, `px=(x+4000)/8000*2048`, `py=(z+4000)/8000*2048` (`x` doğu, `z` güney). Doku runtime
-  canvas'ta üretilir, dış dosya yoktur; tekrarlı detay dokusu bununla değişir. Doku çarpan katmanıdır:
-  şehir dışında beyaza yakındır (vertex biyom renkleri görünür), şehir içinde blok dokusu, asfalt yollar,
-  parklar ve pist boyanır. Kamera yakınında yoğunlaştırma (LOD) yoktur; çözünürlük hissi artan geometri/LOD
-  yerine tek dokuda üretilir (bölüm 9).
-- Orman: küme yerleşimi, ~180 merkez (nem > 0,45; 30 < h < 1600; eğim < 32°; ova r > 550, termal 1,3r,
-  plaj/deniz ve çay parseli dışı; şehir çekirdeği bbox'ı dışı: `x -3300..3300`, `z -2400..750`, `h<200`),
-  küme başına 8–18 ağaç (±180 m üçgen dağılım, her aday aynı maskeden geçer), ladin yüksekte / yapraklı
-  alçakta (600 m üstü tamamen ladin), ölçek 1,2–2,0, tohumlu `mulberry32`. Parklar için istisna yapılmaz
-  (basitleştirme); ağaç bütçesi binalara kayar, toplam bütçe bölüm 9'dadır.
+- Bölge: lon 39.34..40.14, lat 40.74..41.26 (yaklaşık 67×58 km). Origin (0,0) = lon 39.7225,
+  lat 41.0050 (Trabzon merkez). Yerel metre dönüşümü: `x = (lon - lon0) * metersPerDegLon`,
+  `z = -(lat - lat0) * metersPerDegLat` (katsayı değerleri `meta.json`'dan okunur; kuzey −z'dir).
+- Oynanabilir alan sınırı |x|, |z| ≤ 30000 m (`CONFIG.worldLimitM`, bölüm 5); DEM kapsama alanı
+  bunun kuzey/güney kenarlarında hafifçe gerisinde kalır (aşağıdaki bölge dışı yedek).
 
-### Şehir: Trabzon morfolojisi (prosedürel taklit)
+### DEM: tek kaynak ve `terrainAt`
 
-- **Yerleşim:** kuzeyde Karadeniz; doğu-batı uzanan kıyı şeridi şehri (`z -2400..+750`, `x -3300..+3300`).
-  Sahil bulvarı `z≈-2250`; Meydan çekirdeği `(0,-1400)` civarı; Maraş Caddesi GD diyagonal; Tanjant güney
-  kuşak yolu; Değirmendere vadisi GB yolu; kuzey-güney bağlantıları ~700 m aralıkla. Zağnos/Değirmendere
-  vadi yeşil hatları; eski şehir iki vadi arası üçgen plato + güneyde kale hissi.
-- **Landmark ve özel alanlar:** liman kuzeydoğu daraltılmış (`x 600..1250`, `z -2550..-2250`; pist uzatması
-  limanla çakışmasın diye batıya kaydırıldı); havalimanı doğu kıyısında doğu-batı, gerçek TZX oranına
-  yaklaştırılmış pist 2000×60 m (`x 1400..3400`, merkez `z=-2520`, oran 33:1; gerçek 2640×45 m'nin
-  bu dokudaki ölçeklendirilmiş karşılığı — 45 m dokuda işaretleri eritir, 60 m koridor okunabilir kalır) + omuzlar yan başına
-  7,5 m + iki uçta 60 m SWY; yükseklik alanında tüm havalimanı kompleksi tek dikdörtgen 3 m kotlu
-  düz plato + 500 m yumuşak geçiş (mesh ve `terrainAt` birlikte düzleşir); Şenol Güneş Stadyumu batı
-  kıyısı `(-2350,-1950)`; Ayasofya batı `(-1150,-1850)`; Atatürk Köşkü GD tepesi `(1150,950)`;
-  Boztepe güney tepesi seyir/çay bahçesi. İniş ovası merkezi `r<220` m plaza/park olarak açık kalır;
-  spawn/iniş davranışı ve arazi düzleştirme yarıçapı değişmez.
-- **Havalimanı işaretleme (ICAO Annex 14 / FAA, doku ölçeğine uyarlanmış):** pist asfaltı 2000×60 m +
-  kenar çizgileri 3 m; merkez çizgisi stripe 36 m / boşluk 24 m / genişlik 3 m; eşik çizgileri iki uçta
-  8 adet × 4 m genişlik + 4 m aralık, boy 45 m, eşiğe 6 m kala; aiming point barları 45×9 m, iç
-  aralık 22 m, eşikten 300 m; TDZ barları 22,5×4 m, 150 m adımlarla 1-2-3 grupları; pist numaraları
-  "11" (batı eşiği) / "29" (doğu eşiği) ~30 m yükseklikte canvas metni. Paralel taksiyolu C pist
-  merkezinden 165 m güneyde (`z≈-2355`), genişlik 23 m, sarı merkez çizgisi; bağlantılar A/B/D/E
-  90°, 23 m; apron taksiyolu güneyinde ~950×120 m açık beton, terminal apron güney kenarında.
-  Taksi yolu/apron/pist dokuda boyanır, plato üstünde üçgen maliyeti sıfırdır.
-- **Binalar (archetype seti):** tek kutu yerine üç gövde archetype'ı, her biri ayrı `InstancedMesh`
-  (toplam 3 draw call): A1 azkatlı (1-3 kat, nominal footprint 12 m), A2 orta apartman (4-6 kat,
-  nominal 18 m), A3 yüksek (7-10 kat, nominal 24 m, geri çekmeli üst kütle — iç içe iki kutu, ~24
-  üçgen). Cephe canvas karosu runtime üretilir (1 aks × 1 kat, 3×3 m: koyu pencere + çerçeve + kat
-  bandı gölgesi + balkon korkuluk çizgisi); archetype geometrisinde UV yan yüzlerde aks/kat sayısıyla
-  bake edilir, instance ölçeği nominalden ±%25'i geçmez (pencere gerilmesi ≤%25). Üç karo tonu: açık
-  sıva, bej sıva, gri beton; ton instanceColor ile çarpılır. Çatılar ayrı iki `InstancedMesh`:
-  beşik prizma (6 üçgen, sırt footprint derinliği yönünde, +0,6 m saçak) ve düz çatı quad'ı (2 üçgen,
-  gövde üstüne +0,12 m). Eğimli çatı oranı: A1 ~%70, A2 ~%25, A3 %0. Çatı renkleri instanceColor:
-  kiremit tonları + antrasit + gri. Hedef ~2400 gövde (cap 3000), ~56k şehir üçgeni, şehir draw call'ı
-  6 (3 gövde + 2 çatı + konteyner). Bina tabanı `heightAt`'e ~2,5 m gömülür. Konteynerler ayrı
-  `InstancedMesh` olarak daraltılmış liman rect'ine girer.
-- **Yerleşim (streetfront + dolgu):** binalar yoldan türetilir — her `ROAD_LINES` segmenti parsel
-  cephesi boyunda (mahalleye göre 10-24 m) örneklenir; merkez = nokta ± normal × (yarı genişlik +
-  kaldırım ~2 m + ön bahçe + derinlik/2), rotasyon = segment açısı; cephe adımı bina genişliği +
-  boşluktur, doluluk kapısı bölge yoğunluğunun 2,2 katıdır (adım zaten boşluk içerir). Mevcut lot
-  ızgarası (38 m) ikincil dolgu olarak kalır (olasılık bölge yoğunluğu × çekirdek düşüşü, yol
-  koridoru dışı adaylar; ada içi ikinci sıra çakışma kapısıyla oluşur). Çakışma kapısı: uzamsal hash
-  ile merkez uzaklığı `(max(w,d)·0,48 toplamı) + 2` altındaysa reddet.
-  Vadi şeritleri (`VALLEY_LINES` ±60 m) bina dışı yeşil koridordur. Dışarıda bırakılır: deniz/plaj
-  (kıyı çizgisi kuzeyi + `h<1`), eğim ≥14°, `h>200` m, havalimanı kompleksi rect'i +60 m pay, liman, stadyum, plaza
-  `r<240` m, Ayasofya/Köşk açıklıkları. Mahalle lejyonu (`zoneAt`): çekirdek (Meydan r<700 m)
-  4-7 kat, doluluk 0,95; kale platosu (x −700..700, z −300..650) 2-4 kat, 0,35; sahil bandı
-  (sahil yolu güneyi ilk sıra) 5-9 kat; Çömlekçi (x 800..1600) 3-5 kat geniş blok; Sanayi/
-  Değirmendere koridoru 2-6 kat geniş parsel; doğu KTÜ-Pelitli (x 1600..2600) 4-8 kat; Yomra
-  (x>2600) sahilde 6-12 kat rezidans, iç kesim 3-5; batı (x<−1500) 3-6 kat, kırsalda 1-3; güney
-  yamaç 2-5 kat. Kat × 3 m = yükseklik; archetype kata göre seçilir.
-- **Zemin detay katmanı:** arazi malzemesine `onBeforeCompile` ile ikinci doku çarpımı — 256²
-  tohumlu value-noise gren tile'ı (`MirroredRepeatWrapping`, ~44 m tile), `vMapUv * 180` ile
-  örneklenir, 150→500 m mesafede soldurulur (`vViewPosition` uzunluğu). Üçgen/draw call değişmez,
-  fragment başına +1 sample. Yol boyamasında kademe: kaldırım açık bandı (asfalt altına +8 m açık
-  çizgi) → asfalt `#43454B` → merkez çizgisi. Bina tabanlarına instanced AO quad'ı (radyal sprite,
-  footprint + gölge yönü kayması ≈ yükseklik × 0,2, eğim gradyanına hizalı, eğim ≥8°'de atlanır):
-  2 üçgen/bina, +1 draw call.
-- **Landmark'lar:** yerinde prosedürel basit geometri (≤~2k üçgen, ~10 draw call): Ayasofya (kutu + yarım
-  küre kubbe + ince silindir minare), Atatürk Köşkü (beyaz kutu + çatı), stadyum (elips silindir gövde +
-  yeşil saha kutusu), havalimanı terminali (apron güney kenarında uzun beyaz kutu), Boztepe küçük
-  pavilyon/terası. Liman konteynerleri ayrı `InstancedMesh`'tedir.
-- **Bilinen tavan:** şehir görseldir, bina çarpışması yok — alçakta bina içinden geçme görseli kabul
-  edilir; fizik yalnızca `terrainAt`'tedir (bölüm 11). Cephe karosu ±%25 gerilir; L-taban ve çatı
-  kalabalığı (baca/depo) ikinci aşamadır.
+- DEM ızgarası bake edilir: AWS terrarium (SRTM tabanlı) z12 tile'larından üretilmiş `int16`
+  ızgara, 25 m aralık, `public/data/dem.bin` + `meta.json` (row-major, satır 0 kuzey), ~12 MB.
+  Bake aracı `scripts/bake-trabzon.mjs`'dir (`npm run bake:data`, bölüm 3).
+- `terrainAt(x, z)` DEM içinde aynı ızgaradan **bilinear** örnekler: yükseklik + sonlu farklarla
+  (`±5 m`, aynı örnekleyiciyle) eğim `slopeDeg`. Fizik yalnızca bu arayüzü görür.
+- **Bölge dışı yedek:** DEM ızgara dışı koordinatlarda (özellikle z sınırları ötesi ve köşeler)
+  `terrainAt` analitik yedek yüksekliği döner (eski prosedürel fonksiyon). NaN yoktur; görsel
+  chunk'lar DEM/sat kapsamasıyla sınırlıdır, fizik her yerde tanımlıdır.
+- **Zemin tek kaynağı:** arazi chunk mesh'leri de aynı DEM ızgarasını örnekler; çarpışma zemini
+  ile görünen zemin aynı yüzeydir. LOD morfu yoktur: her LOD seviyesi (aşağıda) aynı ızgaradan
+  örnekler, segment farkı yalnızca çözünürlüktür. Skirt (chunk kenarlarında aşağı uzayan görsel
+  etek) yalnızca LOD farkı çatlaklarını örten görsel kenar örtüsüdür; çarpışmaya dahil değildir,
+  `terrainAt` skirt'i görmez.
+- Spawn (0,0) Trabzon merkez kotudur: başlangıç `(0, terrainAt(0,0).y + 1200, 0)` (bölüm 5).
+
+### Arazi chunk'ları ve uydu dokusu
+
+- Uydu dokusu: Sentinel-2 cloudless (EOX WMTS) z14 slippy tile'lar, `public/sat/14/{x}/{y}.jpg`
+  (~7,2 m/px; lisans ve attribution bölüm sonunda). Terrain chunk'ları = sat tile ayak izleri ve
+  her chunk kendi tile dokusuyla çizilir. Ayrı deniz düzlemi ve prosedürel zemin dokusu yoktur;
+  kıyı ve Karadeniz sat dokusunda gerçek haliyle görünür, köşe/biyom vertex boyaması yoktur.
+- Streaming + LOD: chunk'lar mesafeye göre yüklenir; segment sayısı mesafeyle 128/48/24/12
+  kademelerinde seçilir, her chunk skirt'lidir. 30 km ötesi çizilmez. Bütçe bölüm 9'dadır,
+  streaming kontrolleri bölüm 11 manuel listesindedir.
+
+### Binalar (OSM)
+
+- Kaynak: OSM footprint'leri (Overpass), merkezden 14 km yarıçap. Veri 2 km chunk JSON'larıdır:
+  `public/data/buildings/b_{cx}_{cz}.json` (footprint noktaları yerel metre + yükseklik tahmini;
+  tahmin `building:levels` × 3,2 m, yoksa deterministik hash ile varsayılan kat). Toplam ~5 MB.
+- Geometri chunk başına merged geometry'dir: duvarlar cephe karosu dokusuyla (world-scale UV;
+  pencere boyutu metre cinsinden sabittir), çatılar vertex renkli top yüzleridir.
+  Prosedürel şehir, archetype'lar ve prosedürel havalimanı kaldırıldı; landmark'lar OSM/sat
+  gerçekliğine bırakılır.
+- Streaming: bina chunk'ları yalnızca merkezden 14 km içinde ve mesafeye göre yüklenir.
+- **Bilinen tavan:** binalar görseldir, bina çarpışması yoktur — alçakta bina içinden geçme
+  görseli kabul edilir; fizik yalnızca `terrainAt`'tedir (bölüm 11).
+
+### Loading ve attribution
+
+- Açılışta DEM + meta yüklenirken progress bar'lı loading overlay gösterilir; yükleme bitmeden
+  uçuş başlamaz. Chunk streaming'i uçuş sırasında sürer (bölüm 11 manuel maddeleri).
+- Kaynak/attribution metinleri loading ekranında ve `meta.json`'da yer alır; attribution zorunludur:
+  Sentinel-2 cloudless (ESA ücretsiz kullanımı + EOX attribution; kaynak metni bake sırasında
+  doğrulanıp `meta.json`'a girer), OSM verisi (© OpenStreetMap contributors, ODbL) ve DEM kaynağı
+  (AWS terrarium / SRTM tabanlı; metin bake sırasında doğrulanır ve `meta.json`'a girer).
+- Runtime yalnızca kendi statik dosyalarını çeker (`public/data` + `public/sat`); canlı dış tile
+  servisine istek ve telemetri yoktur (bölüm 2 hedef 6).
 
 ### Termal kolonları
 
@@ -462,13 +413,14 @@ fiziğe zaman/rastgele girmez. Silindir verisi `THERMALS` listesinden okunur; ve
 
 ### Gökyüzü, ışık, gölge
 
-- `scene.fog`: 1800–6500 m. Kamera `near = 0.5`, `far = 15000`.
+- `scene.fog`: 6000–24000 m (6–24 km). Kamera `near = 0.5`, `far = 60000` (60 km).
 - Arka plan MVP'de düz renk + sis; degrade gökyüzü kubbesi isteğe bağlı cilada (adım 10).
 - HemisphereLight + tek DirectionalLight. **Gerçek zamanlı gölge haritası MVP'de yoktur** (karar: kapalı, opsiyonel değil).
 - **Blob gölge (dahil):** planörün yere düşen koyu lekesi — yarıçap ve opaklık AGL ile ölçeklenir
-  (250 m üstünde görünmez), zemine +0.4 m, `depthWrite: false`, `renderOrder` arazi üstünde termal silindirlerin altında.
-  Eğimli zeminde düzlem `world.ts` içindeki yükseklik alanı gradyanıyla hizalanır (`Env` arayüzüne ek alan eklenmez).
+  (250 m üstünde görünmez), zemine +0,4 m, `depthWrite: false`, `renderOrder` arazi üstünde termal silindirlerin altında.
+  Eğimli zeminde düzlem `world.ts` içindeki DEM gradyanıyla hizalanır (`Env` arayüzüne ek alan eklenmez).
   İniş derinlik algısının ana yardımcısıdır.
+- Prosedürel orman/şehir yerleşimi yoktur; bitki örtüsü ve yerleşim sat dokusunda gerçek haliyle görünür.
 
 ## 7. Planör modeli (prosedürel) ve yön işaretleri
 
@@ -550,6 +502,7 @@ rig kurulur, flex yay durumu ve toz havuzu sıfırlanır. Çarpma sonuç kartı 
 | `C` | Kamera modu: takip ↔ serbest yörünge |
 | `H` | Yardım overlay'i aç/kapat |
 | `M` | Sesi aç/kapat — **yalnızca adım 10 (ses) uygulanırsa**; uygulanmazsa bu satır yardım metninden de silinir |
+| `Enter` / `Boşluk` | Giriş menüsünde uçuşu başlat (menü açıkken diğer tüm tuşlar yoksayılır) |
 | Fare sürükle | Takipte geçici bakış ofseti (bırakınca sönümlenir); serbest modda yörünge döndürme |
 | Tekerlek | Kamera mesafesi: takipte 8–25 m, serbest modda 5–60 m; sayfa kaydırmaz |
 
@@ -595,7 +548,7 @@ Karar: pitch varsayılanı stick mantığındadır (çek = burun yukarı), nötr
   (YÜKSEK / TAM / ALÇAK) gösterir. Yalnızca `flying` modunda görünür; HUD kararı fizikte değildir.
   Erişim `reach = AGL × (vh / |varioAero|)`; oran `reach / mesafe`: > 1,25 YÜKSEK, < 0,8 ALÇAK, arası TAM.
 - **Uyarılar:** stall'da kırmızı "STALL" (yanıp sönme `prefers-reduced-motion` altında sabit),
-  3600 m üstünde "BÖLGE SINIRI — geri dön".
+  27000 m üstünde "BÖLGE SINIRI — geri dön" (`worldWarnLimitM`).
 - **Kamera göstergesi:** mod geçişinde kısa süreli etiket ("Kamera: Takip" / "Kamera: Serbest") ve HUD köşesinde
   güncel modun küçük etiketi.
 - **Alt köşe (küçük):** uçuş süresi (dk:sn), yatay mesafe (km), azami irtifa (MSL).
@@ -606,13 +559,18 @@ Karar: pitch varsayılanı stick mantığındadır (çek = burun yukarı), nötr
 - **Yardım kartı:** ilk açılışta açık gelir (kontroller keşfedilebilir); ilk uçuş girdisinde (`W/A/S/D`, oklar, `Q/E`)
   veya `H` ile kapanır, `H` her zaman açar/kapatır. Oyunu duraklatmaz. İçerik `hud.ts`'te tek sabittir ve kontrol
   tablosuyla aynı anda güncellenir.
+- **Giriş menüsü:** yükleme bitince inline SVG planör logosu + "PLANÖR" başlığı + kısaltma satırı + "Uçuşa Başla"
+  butonu + 3 kontrol ipucu çipi + (varsa) attribution satırı görünür (`hud.ts` `showMenu`/`hideMenu`, menü metinleri
+  `TEXT` içindedir). Uçuş başlamaz: fizik adımları atlanır, HUD/ses güncellenmez, kamera serbest yörüngede yavaş
+  attract turu yapar (mesafe 26 m, yükseklik açısı 0,16 rad). Buton tıklaması veya `Enter`/`Boşluk` başlatır
+  (idempotent): menü geçişle kapanır, kamera takip moduna anında oturur, `paused` ise uçuş sürer.
 - Rakamlar `font-variant-numeric: tabular-nums` ile sabit genişlikte yazılır (değer değişince HUD zıplamaz).
   Türkçe biçim: süre `dk:sn` (60 dk üstü `sa:dk:sn`), mesafe bir ondalıklı km (`5,4 km`), irtifa binlik noktalı tam sayı m
   (`1.250 m`), hız tam sayı km/h, vario işaretli tek ondalık virgüllü (`+2,5`, `−0,8`). Ondalık/binklik biçimi `Intl.NumberFormat('tr-TR')` ile üretilir.
 - Görsel geri bildirim `hud.ts` içinde durum karşılaştırmasıyla yapılır: yalnızca değişen metin/renk DOM'a yazılır.
 - Küçük ekran (<640 px): yazılar küçülür, ikincil satırlar gizlenir. Canvas her zaman tam ekran.
 
-Yaklaşma rehberi yardım metninde yazar: hedef hız 80–90 km/h, sink < 1.5 m/s, kanatlar düz, iniş ovada.
+Yaklaşma rehberi yardım metninde yazar: hedef hız 80–90 km/h, sink < 1.5 m/s, kanatlar düz, iniş eğimi uygun düz zeminde.
 
 ## 9. Kamera ve performans bütçesi
 
@@ -621,7 +579,8 @@ Yaklaşma rehberi yardım metninde yazar: hedef hız 80–90 km/h, sink < 1.5 m/
   yatay ileri yön × 12 m'dir (hedefin yüksekliği planörunkiyle aynıdır); burun açısı bakışı etkilemez.
   Sürükleyerek verilen bakış ofseti bırakılınca τ ≈ 0.4 s ile sıfıra döner. Reset'te kamera anında yerine oturur
   (bakış ofseti ve mesafe varsayılan). **Zemin kırpması:** hedef konum (lerp öncesi) ve sonuç konum her karede
-  `terrainAt(x, z).y + 1.5` altına inemez; `terrainAt` ızgara dışını kenara kırptığı için sınırda da güvenlidir.
+  `terrainAt(x, z).y + 1.5` altına inemez; `terrainAt` DEM dışında analitik yedek döndürdüğü için
+  kırpma bölge dışında da güvenlidir.
 - **Serbest yörünge:** `C` ile geçişte küre koordinatları (azimut, yükseklik, mesafe) o anki kamera konumundan
   hesaplanır — mod geçişinde kamera sıçramaz. Yükseklik açısı [−10°, 80°], mesafe 5–60 m; aynı zemin kırpması uygulanır.
   Kütüphane yok, hesap `main.ts` içindedir.
@@ -633,19 +592,18 @@ Yaklaşma rehberi yardım metninde yazar: hedef hız 80–90 km/h, sink < 1.5 m/
 
 | Kalem | Hedef |
 |---|---|
-| FPS | 60 (orta seviye laptop) (ölçüldü: 60,1 fps preview build); hedef korunur — çözünürlük geometri yerine tek dokuda + instancing ile üretilir |
-| Arazi üçgeni | ≤ 150k (256×256 = 131k) |
+| FPS | 60 (orta seviye laptop); hedef korunur — çözünürlük sat dokusu ve mesafe LOD'lu chunk geometrisinde üretilir |
+| Arazi üçgeni | Chunk LOD'a bağlı (segment 128/48/24/12, skirt'li; 30 km ötesi çizilmez); **görünür tavan ~800k üçgen** |
 | Planör (~3,8k üçgen) + termal silindirleri/halkaları + instanced puff'lar (kümülüs + spiral) | ≤ 9k üçgen |
-| Binalar | 3 gövde archetype'ı + 2 çatı `InstancedMesh`'i + konteyner + AO quad'ı, ~2400 bina (cap 3000), ~56k üçgen, 7 draw call (tohumlu `mulberry32`); cephe canvas karosu, UV bake |
-| Ağaçlar | 3 draw call (gövde + ladin + yapraklı `InstancedMesh`), ~2300 ağaç, ~≤45k üçgen (azalır; açık silindir gövde 5 seg, açık koni ladin 6 seg, icosahedron yapraklı; ~180 küme, tohumlu yerleşim, ovada/termalde/eğimde/plajda/çayda ve şehir çekirdeği bbox'ında yok; bütçe binalara kayar) |
-| Landmark'lar | ≤~2k üçgen, ~10 draw call (Ayasofya, Atatürk Köşkü, stadyum, havalimanı terminali, Boztepe pavilyonu) |
+| Binalar | OSM merged geometry chunk'ları (14 km içi; duvar cephe dokusu world-scale UV + vertex renkli çatılar); ~800k görünür tavanı içinde |
+| Toplam üçgen | ≤ ~800k görünür (LOD tavanı; arazi + binalar + planör/termal ≤9k) |
+| Draw call | < 400 toplam (arazi chunk'ları + bina chunk'ları + planör/termal) |
 | Dekoratif bulutlar | sprite (her biri 2 üçgen, ~25 draw call; termal başına sprite yok, termali kümülüs + spiral işaretler) |
-| Toplam üçgen | ≈ ≤235k (arazi 131k + şehir ~56k + ağaç ~≤45k + landmark ≤2k + planör/termal ≤9k) |
-| Draw call artışı | ~+17 (şehir 7 + landmark'lar ~10) |
-| Zemin dokusu | Tek 2048² (2048×2048) prosedürel canvas doku; 8 km alanı kaplar, 3,9 m/px, tekrar yok; + 256² tekrarlı detail gren tile'ı `onBeforeCompile` ile çarpılır (mesafe solmalı) |
+| Uydu dokusu | Sentinel-2 z14 (`public/sat/14/{x}/{y}.jpg`, ~7,2 m/px); chunk başına kendi tile dokusu |
+| Statik veri boyutu | DEM ~12 MB + sat ~35 MB + bina chunk'ları ~5 MB ≈ 52 MB (`public/data` + `public/sat`) |
+| Açılış | DEM + meta progress bar'lı loading overlay ile yüklenir; uçuş yükleme bitmeden başlamaz (bölüm 6) |
 | Pixel ratio | ≤ 2 (`min(devicePixelRatio, 2)`), anti-aliasing açık |
 | Gölge haritası / post-processing | Yok (blob gölge var) |
-| Arazi üretim süresi | < 500 ms (65k köşe × 4 oktav; açılışta tek seferlik) |
 | Build yolu | `base: './'` — `dist/` herhangi bir alt dizinden sunulabilir |
 | WebGL bağlamı yoksa | Canvas yerine tek cümlelik açıklama metni (beyaz ekran yok) |
 
@@ -684,7 +642,7 @@ Planör üçgen hesabı (yaklaşık, sayarak): gövde lathe 14 aralık × 20 seg
    sink 3.5 → "Çok sert iniş"; roll 20° → "Yatışla temas"; pitch −12° → "Burunla temas"; eğim 20° → "Eğimli zemine iniş".
    İki ihlal birlikteyken (örn. yatış + eğim) öncelik tablosuna göre tek sebep döner.
 8. **İniş yuvarlanması:** `landed` sonrası hız söner (pitch ≥ 0.5 fren: τ = 0.25 s; değilse τ = 0.7 s), roll/yaw girdisi hıza bağlı olarak heading'i değiştirir, istatistikler artmaz, pitch/roll sıfıra döner, uçak zemin + 0.6 m'de kalır.
-9. **Sınır:** durum `x=3890`, heading doğu ile 60 adımda `x === 3900` ve `outOfBounds === true`; heading batıya çevrilip 120 adımda batıya hareketin sürdüğü, devam adımlarıyla (toplam ~900 adımda) `x < 3600` ve `outOfBounds === false` olduğu sınanır (120 adım ≈ 50 m yol alır, 300 m gerileme için yetmez); aynı sınır z için de sınanır.
+9. **Sınır:** durum `x=29990`, heading doğu ile kısa sürede `x === 30000` (`worldLimitM`) ve `outOfBounds === true`; heading batıya çevrilip batıya hareketin sürdüğü, devam adımlarıyla `x < 27000` (`worldWarnLimitM`) ve `outOfBounds === false` olduğu sınanır; aynı sınır z için de sınanır. (Test dosyası bu aralıklarla motor ajanıyla aynı değişiklikte güncellenir.)
 10. **Deterministik reset:** tohumlu LCG ile üretilmiş 300 adımlık girdi dizisi sonrası reset, `createInitialState(env)` ile bit-bit aynıdır;
     aynı girdi dizisi iki ayrı taze durumda aynı sonucu verir.
 11. **Duraklatma:** `paused` modunda `stepFlight` durumu hiç değiştirmez; `togglePause` yalnızca `flying` ↔ `paused` geçirir,
@@ -698,24 +656,31 @@ Testler `node` ortamında koşar (jsdom gerekmez), süreler adımla sabitlenir, 
 ### Manuel (tarayıcı kontrol listesi)
 
 - Dev sunucuda açılış; konsol hatasız; ilk açılışta yardım kartı açık, ilk uçuş tuşunda kapanıyor; `H` aç/kapat yapıyor.
+- **Giriş menüsü:** yükleme bitince logo + başlık + "Uçuşa Başla" görünür ve uçuş başlamaz (kamera yavaş attract
+  turunda; `W/A/S/D` vb. tuşlar uçağı oynatmaz); buton tıklaması ve `Enter`/`Boşluk` ile uçuş başlar, menü kapanır,
+  kamera takip moduna geçer, çift tetikleme (buton odağı + tuş) ikinci başlangıç yapmaz; ipucu çipleri ve attribution
+  satırı okunur.
+- Loading: açılışta DEM+meta yüklenirken progress bar'lı overlay görünür, yükleme bitmeden uçuş başlamaz; overlay'de attribution metinleri (Sentinel-2/EOX, OSM ODbL, DEM kaynağı) okunur.
+- Attribution: loading ekranındaki ve `meta.json`'daki kaynak metinleri eksiksiz ve günceldir (bölüm 6).
 - **Eller serbest:** hiçbir tuşa basmadan 10 s → hız ~90 km/h civarında kalır, batma ~0.75 m/s; planör dalışa girmiyor.
 - **İşaret kontrolü:** `D` → sağa yatış + sağa dönüş; `S` → burun yukarı; `A`/`W` tersleri. Yüzeyler doğru yönde kıpırdar.
 - **Klavye düzeni:** Türkçe F düzeninde de `W/A/S/D` fiziksel konumları aynı işi yapıyor (sistem düzeni değiştirilerek denenir).
-- Yumuşak iniş ovasında iniş: yuvarlanma + istatistik overlay'i; sert iniş, çok sert iniş, yatışlı temas: doğru sebep metni.
+- Düz ve eğimi uygun zemine yumuşak iniş: yuvarlanma + istatistik overlay'i; sert iniş, çok sert iniş, yatışlı temas: doğru sebep metni.
 - Çarpışma kırılması: dağa/yamaç zemine çarpışta planör parçalara ayrılıp saçılır, toz bulutu çıkar, parçalar sekip yere oturur;
   sonuç kartı ~2,2 s sonra görünür; `R` ile yeni uçuşta model bütün ve sapasağlam geri gelir.
 - Spawn termalinde ((0, −700) kuzeyi) yükselme; vario oku/yeşili ve "TERMAL" etiketi; süzülüş oranı termalde gizlenir.
   Spawn'dan kümülüs + spiral kolon + silindir halkaları seçilir; HUD termal oku spawn termalini (kuzey, ~0,7 km) gösterir.
 - Alçak geçişte kamera zemine girmez; blob gölge alçaldıkça büyüyüp koyulaşır.
-- Kıyı transepti: spawn'dan kuzeye gidince kıyı düzlüğü ve plaj, `z ≤ −3000`'de deniz platosu (`terrainAt` y = 0) ve deniz düzlemi görülür, kuzey kenarında yükselti duvarı yoktur; güney sırtlarında kaya (1500 m) ve kar (1900 m) kuşakları seçilir. `?debug=1` ile `__planor.terrainAt(x,z)` transept değerleri doğrulanır.
+- Kıyı transepti: spawn'dan kuzeye gidince gerçek sahil şeridi ve Karadeniz sat dokusunda seçilir; güneye gidildikçe DEM yükselir. `terrainAt` değerleri HUD irtifası ve DEM ile uyumludur; DEM dışında (kuzey/güney kenarlarında) analitik yedek devreye girer, NaN/boşluk oluşmaz.
 - Tekerlek sayfayı kaydırmaz; sürükleme bırakılınca bakış merkeze döner; `C` ile kamera modu geçişinde sıçrama olmaz.
 - Alt+Tab / sekme değişimi: tuş takılı kalmaz, oyun duraklatılır; dönüşte sıçrama olmaz; `landed`/`crashed` sırasında `P` bir şey yapmaz.
 - Pencere boyutu değişimi ve mobil görünümde "klavye gerektirir" rozeti (cihaz emülasyonu ile).
 - 2 dakika kesintisiz uçuşta kare düşüşü yok (performans sekmesi kabaca).
-- Şehir: sahil bulvarından alçak geçişte asfalt yol/bloklar keskin seçilir; doğu kıyısında havalimanı pisti, kuzeydoğuda liman ve batı kıyısında stadyum işaretleri ayırt edilir.
-- Şehir: Meydan çekirdeği ve iniş ovası `r<220` m plaza/park açık kalır; spawn/iniş ovada değişmeden çalışır.
-- Şehir bilinen tavan: şehir görseldir, bina çarpışması yok — alçakta bina içinden geçme görseli kabul edilir; fizik `terrainAt`'tedir.
-- Şehir gerçekçilik: alçak geçişte cephe pencereleri/kat bantları seçilir, eğimli çatılı binalar siluette ayrılır, binalar yol kenarına dizili görünür (ıgara saçılımı yok); pist ince uzun şerit olarak okunur, merkez çizgisi/eşik işaretleri <300 m'de netleşir, taksiyolu + apron ayrılır.
+- Gerçek Trabzon: sahil bulvarından alçak geçişte sat dokusunda yollar/çakılı alanlar keskin seçilir; doğu kıyısında havalimanı pisti, kuzeydoğuda liman ve Meydan çevresi sat/OSM gerçekliğiyle ayırt edilir.
+- Streaming: uçarken arazi chunk'ları mesafeyle yüklenip boşaltılır (LOD geçişleri ve skirt çatlakları görünür kusur bırakmaz); 30 km ötesi arazi çizilmez, bina chunk'ları 14 km içinde belirir.
+- Bina bilinen tavan: binalar görseldir, bina çarpışması yok — alçakta bina içinden geçme görseli kabul edilir; fizik `terrainAt`'tedir (DEM).
+- Bina gerçekçilik: alçak geçişte OSM footprint'li binaların cepheleri/katları ve çatıları ayırt edilir; binalar yol kenarlarına dizili görünür (ızgara saçılımı yok).
+- Bölge sınırı: 27000 m üstünde "BÖLGE SINIRI — geri dön" uyarısı; 30000 m'de konum kırpılır, DEM dışı uçuşta boşluk/NaN oluşmaz.
 
 ## 12. Uygulama adımları (sıra ve kabul ölçütleri)
 
@@ -723,14 +688,14 @@ Testler `node` ortamında koşar (jsdom gerekmez), süreler adımla sabitlenir, 
 |---|---|---|---|
 | 1 | İskelet: Vite+TS(strict, `base: './'`), three + @types/three, `package-lock.json`, tam ekran canvas, `style.css` kabuğu, WebGL yoksa açıklama metni | 15 dk | `npm run dev` boş sahneyi açar; konsol temiz |
 | 2 | `flightModel.ts`: durum, `CONFIG`, arayüz tipleri, bölüm 5 sırasıyla hesaplar (trim, histerezis, `classifyTouchdown`), `THERMALS`, stub zemin | 45 dk | Testler 1–6, 11, 12 geçer |
-| 3 | `world.ts`: yükseklik alanı + `terrainAt` (mesh ile aynı üçgen bölünmesi), arazi mesh/köşe renkleri, planör modeli (bölüm 7 işaretleri), termal görselleri, blob gölge, ışık/sis | 60 dk | Arazi ve işaretleri doğru model; termal silindirleri görünür; `terrainAt(0,0)` spawn'ı besler |
+| 3 | `world.ts`: DEM yükleme + `terrainAt` (bilinear, bölge dışı analitik yedek), arazi chunk'ları (LOD+skirt, sat doku), OSM bina chunk'ları, planör modeli (bölüm 7 işaretleri), termal görselleri, blob gölge, ışık/sis | 60 dk | Arazi ve işaretleri doğru model; termal silindirleri görünür; `terrainAt(0,0)` spawn'ı besler |
 | 4 | `main.ts`: ana döngü (alt adımlar), kamera (zemin kırpmalı, ofset sönümlü), `event.code` girdisi (blur/visibility/repeat/wheel), otomatik duraklatma | 35 dk | İşaret kontrolü manuel listede geçer; tekerlek sayfayı kaydırmaz; alçak geçişte kamera zemine girmez |
 | 5 | Zemin/sınır geçişleri: iniş yuvarlanması, çarpma sebepleri (öncelik tablosu), reset | 25 dk | Testler 7–10 geçer; tüm sebep metinleri doğru çıkar |
 | 6 | `hud.ts`: hız/irtifa/vario/süzülüş/pusula/uyarılar/istatistikler, sonuç ve duraklatma kartları | 40 dk | Kullanıcının seçtiği görsel dil (PRD.md karar tablosu); termalde vario + etiket; stall'da uyarı; sayılar fizikle tutarlı |
 | 7 | Testleri tamamla (manuel liste), eksikleri kapat | 20 dk | Bölüm 11 listesi işaretli |
 | 8 | Yardım kartı (ilk açılışta açık), küçük ekran düzeni, dokunmatik rozet | 15 dk | `H` çalışır; ilk girdide kapanır; kontroller yardım metniyle birebir aynı |
 | 9 | `README.md` çalıştırma komutlarıyla, `npm run build` + `npm run preview` duman testi (yalnızca preview'da; dist alt yoldan açılır) | 10 dk | Testlerin tamamı ve preview'da 1 dakikalık kesintisiz uçuş |
-| 10 | **Opsiyonel:** ses (bölüm 10), degrade gökyüzü, prosedürel ağaçlar (`InstancedMesh`, ovada/termal merkezinde yok) | 30–60 dk | Atlanabilir; uygulanırsa `M` ve yardım senkron güncellenir |
+| 10 | **Opsiyonel:** ses (bölüm 10), degrade gökyüzü | 30–60 dk | Atlanabilir; uygulanırsa `M` ve yardım senkron güncellenir |
 
 Toplam MVP (adım 1–9): yaklaşık 4,5 saat. Adım 10 MVP tamlığını etkilemez.
 
@@ -746,8 +711,8 @@ Her adım bitince: `npm run build` + ilgili testler koşulur; hata varsa adım k
 | Tekerlek sayfayı kaydırır / tarayıcı yakınlaştırır | Kontrol dışı sayfa hareketi | `wheel` dinleyicisi `{ passive: false }` + `preventDefault`, deltaMode normalizasyonu |
 | Pitch yönü ("çek = yukarı") karıştırır | Öğrenme sürtünmesi | Tek sabit ile çevrilir; yardım metni yönü açık yazar; ilk testte karar |
 | Fizik sabitleri "uçak gibi değil" hissettirir | Eğlence kaybı | Bölüm 11 test 1–3 sayısal hedef verir; sabitler `CONFIG` tablosundan tek yerden ayarlanır |
-| Görsel zemin ile çarpışma zemini farklı çıkar | Planör zeminde yüzer/gömülür görünür | Ortak ızgara + aynı üçgen bölünmesiyle barycentric örnekleme (tek yardımcı işlev); 0.6 m iniş takımı payı; alt adım |
-| Arazi 256 segment yavaş açılır / FPS düşer | Kötü ilk izlenim | Bütçe bölüm 9; gerekirse 192 segmente düş (test/manuel rotaları etkilenmez) |
+| Görsel zemin ile çarpışma zemini farklı çıkar | Planör zeminde yüzer/gömülür görünür | Tek kaynak DEM ızgarası: chunk mesh'leri ve `terrainAt` aynı örnekleyici (bilinear); LOD morfu yok, skirt yalnız görsel; 0.6 m iniş takımı payı; alt adım |
+| Chunk LOD geçişinde çatlak / pop-in, streaming gecikmesi | Görsel kusur, geç beliren arazi/bina | Skirt'li chunk'lar, mesafe bantlarına göre segment seçimi (128/48/24/12); bütçe bölüm 9 (~800k görünür tavan, <400 draw call); manuel streaming maddesi |
 | Stall ya çok affedici ya çok sert | İniş/termal kaderi | Test 3 aralığı sayısal; katsayılar tek satırdan ayarlanır |
 | Termal, planörü zemine yakın asılı tutar | İniş imkânsızlaşır | Alt zarf: AGL < 10 m'de katkı söner (test 6) |
 | Kamera zemine girer | Görüntü bozulur | Her karede zemin +1.5 m kırpma; manuel listede alçak geçiş |
@@ -755,7 +720,9 @@ Her adım bitince: `npm run build` + ilgili testler koşulur; hata varsa adım k
 | Euler işaretleri ters çıkar | Kontroller ters hisseder | Bölüm 7 tablosu + test 4/5 + manuel işaret kontrolü |
 | Sekme arka plana alınınca dt sıçraması | Fizik patlaması | 33 ms kırpma + alt adımlar + otomatik duraklatma (bölüm 4) |
 | Hızlı dalışta zemin tünellemesi | Görsel/ mantık hatası | 1/60 alt adımla adım başına ≤ ~1.2 m düşey yol; ince sırtlarda kabul edilen MVP tavanı |
-| Dünya sınırı ötesi boşluk hissi | Görsel kusur | Kenar halkası dağları + 3900 m konum kırpma + HUD uyarısı |
+| Dünya sınırı ötesi boşluk hissi | Görsel kusur | DEM dışı analitik yedek yükseklik + 30000 m konum kırpma + 27000 m HUD uyarısı |
+| Statik veri boyutu (~52 MB: DEM ~12 MB + sat ~35 MB + bina ~5 MB) ilk yüklemeyi yavaşlatır | Kötü ilk izlenim | Açılışta progress bar'lı loading overlay; bina chunk'ları uçuşta streaming ile yüklenir. Karar: GitHub Pages/browser boyut sınırlarına takılmadan ayrıntı önceliği |
+| Lisans / attribution eksik kalır (Sentinel-2 EOX, OSM ODbL, DEM kaynağı) | Hukuki risk, dağıtım engeli | Kaynak metinleri bake sırasında doğrulanır, `meta.json`'a girer ve loading ekranında gösterilir; attribution'sız dağıtım yapılmaz |
 
 ## 14. Sonraki aşama (MVP sonrası, sırasız)
 
@@ -775,7 +742,7 @@ Bu maddeler MVP'ye alınmaz; her biri ayrı plan adımıyla eklenir.
 - Ana dal: `main`. Küçük işler tek commit ile: `feat:`, `fix:`, `docs:` önekleri.
 - Her fizik değişikliği ilgili birim testiyle birlikte gelir; test kırmadan fizik sabiti değiştirilmez.
 - `node_modules/`, `dist/` git'e girmez (`.gitignore`); `package-lock.json` commit edilir.
-- Harici asset/font/ses dosyası eklenmez; sistem fontu kullanılır.
+- Harici model/font/ses dosyası eklenmez; sistem fontu kullanılır. Tek istisna lisanslı bake verisidir: `public/data` + `public/sat` altındaki üretilmiş statik veri attribution ile repoda tutulur (bölüm 6).
 - Kod tanımlayıcıları İngilizce, kullanıcıya görünen tüm metinler (HUD, overlay, hata açıklaması) Türkçe ve `hud.ts`/`main.ts` içinde tek yerde tutulur.
 - Tohum (seed) ve termal konumları davranışsal konumları etkiler — değiştirilince manuel rota
   notları (spawn termali vb.) birlikte güncellenir.
@@ -792,4 +759,5 @@ npm run dev      # geliştirme sunucusu
 npm test         # Vitest (uçuş modeli)
 npm run build    # statik dağıtım çıktısı (dist/)
 npm run preview  # build çıktısını yerelde sun (isteğe bağlı doğrulama)
+npm run bake:data  # Trabzon verisini (DEM + sat + OSM binalar) public/ altına yeniden bake et
 ```

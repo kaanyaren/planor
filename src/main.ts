@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { THERMALS, createInitialState, stepFlight, togglePause } from './flightModel';
 import type { Env, FlightState, Input } from './flightModel';
-import { createWorld } from './world';
+import { createWorld, loadWorldData } from './world';
 import type { WorldHandle } from './world';
 import { createHud } from './hud';
 import type { CameraMode, HudHandle } from './hud';
@@ -57,27 +57,58 @@ function clamp(value: number, min: number, max: number): number {
 
 // Küre tanımı (takip + serbest aynı): cam = target + dist*(cos(el)*sin(az), sin(el), cos(el)*cos(az)).
 // Tersi: az = atan2(dx, dz), el = asin(dy/dist). Başlangıçta hud yardım için kendi KeyH dinleyicisini kurar; main H'ye dokunmaz.
-function boot(): void {
+async function boot(): Promise<void> {
   const app = document.getElementById('app');
   const hudRoot = document.getElementById('hud');
   const fallbackEl = document.getElementById('webgl-fallback');
+  const loadingEl = document.getElementById('loading');
+  const loadingBarEl = document.getElementById('loading-bar');
+  const loadingTextEl = document.getElementById('loading-text');
+  const loadingSourcesEl = document.getElementById('loading-sources');
   if (!app || !hudRoot || !fallbackEl) return;
   const fallbackTextEl = fallbackEl.querySelector('p') ?? fallbackEl;
 
+  let lastProgressPct = -1;
+  let lastProgressLabel = '';
+  const onProgress = (pct: number, label: string): void => {
+    const rounded = Math.round(pct);
+    if (rounded === lastProgressPct && label === lastProgressLabel) return;
+    lastProgressPct = rounded;
+    lastProgressLabel = label;
+    if (loadingBarEl) loadingBarEl.style.width = `${rounded}%`;
+    if (loadingTextEl) loadingTextEl.textContent = label;
+  };
+
   let world: WorldHandle;
+  let menuAttribution = '';
   try {
-    world = createWorld(app);
+    const data = await loadWorldData(onProgress);
+    const attribution = data.meta?.sources?.attribution;
+    if (attribution && loadingSourcesEl) loadingSourcesEl.textContent = attribution;
+    const menuSources = data.meta?.sources;
+    menuAttribution = menuSources?.attribution
+      ?? [menuSources?.dem, menuSources?.sat, menuSources?.osm]
+        .filter((v): v is string => typeof v === 'string' && v.length > 0)
+        .join(' · ');
+    world = await createWorld(app, data, onProgress);
   } catch {
+    if (loadingEl) loadingEl.hidden = true;
     fallbackEl.hidden = false;
     return;
   }
+  if (loadingEl) loadingEl.hidden = true;
 
   world.setSize(app.clientWidth, app.clientHeight);
   const env: Env = { terrainAt: world.terrainAt, thermals: THERMALS };
   let state: FlightState = createInitialState(env);
   const hud: HudHandle = createHud(hudRoot);
+  hudRoot.style.display = 'none'; // menü süresince boş HUD panelleri görünmez; startFlight'ta geri açılır
   const camera = world.camera;
   const canvas = world.renderer.domElement;
+
+  // --- Giriş kapısı: menüdeyken fizik/HUD/ses başlamaz, kamera attract turundadır ---
+  let started = false;
+  const ZERO_INPUT: Input = { pitch: 0, roll: 0, yaw: 0 };
 
   // --- Kamera durumu ---
   let cameraMode: CameraMode = 'chase';
@@ -161,6 +192,17 @@ function boot(): void {
     applyLookAt();
   }
 
+  function startFlight(): void {
+    if (started) return;
+    started = true;
+    if (hudRoot) hudRoot.style.display = '';
+    hud.hideMenu();
+    if (state.mode === 'paused') togglePause(state);
+    cameraMode = 'chase';
+    snapCamera();
+    audio.resume();
+  }
+
   function updateCamera(dt: number): void {
     if (cameraMode === 'chase') {
       if (activePointerId === null && dt > 0) {
@@ -185,6 +227,10 @@ function boot(): void {
   }
 
   snapCamera();
+  cameraMode = 'orbit';
+  orbitDistM = 26;
+  orbitElevationRad = 0.16;
+  hud.showMenu(startFlight, menuAttribution || undefined);
 
   // --- Girdi durumu ---
   const keys = new Set<string>();
@@ -259,6 +305,13 @@ function boot(): void {
 
   window.addEventListener('keydown', (e: KeyboardEvent) => {
     if (e.repeat) return;
+    if (!started) {
+      if (e.code === 'Enter' || e.code === 'Space') {
+        e.preventDefault();
+        startFlight();
+      }
+      return;
+    }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     audio.resume(); // ilk kullanıcı girdisi: tembel AudioContext
     if (PREVENT_DEFAULT_CODES.has(e.code)) e.preventDefault();
@@ -365,17 +418,21 @@ function boot(): void {
     }
     const dt = clamp(rawDtMs / 1000, 0, MAX_FRAME_DT_S);
     lastTimeMs = nowMs;
-    const input = computeInput();
-    if (dt > 0 && state.mode !== 'paused') {
+    const input = started ? computeInput() : ZERO_INPUT;
+    if (started && dt > 0 && state.mode !== 'paused') {
       const n = Math.ceil(dt / MAX_PHYSICS_STEP_S);
       const h = dt / n;
       for (let i = 0; i < n; i += 1) stepFlight(state, input, h, env);
+    } else if (!started) {
+      orbitAzimuthRad += dt * 0.06;
     }
     world.syncGlider(state, input, dt);
     updateCamera(dt);
     world.renderer.render(world.scene, camera);
-    hud.update(state, dt, cameraMode, fpsEma);
-    audio?.setFlight(state);
+    if (started) {
+      hud.update(state, dt, cameraMode, fpsEma);
+      audio?.setFlight(state);
+    }
   }
   rafId = requestAnimationFrame(frame);
 
@@ -386,4 +443,4 @@ function boot(): void {
   });
 }
 
-boot();
+void boot();

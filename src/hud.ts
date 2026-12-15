@@ -7,6 +7,8 @@ export interface HudHandle {
   update(state: FlightState, dt: number, cameraMode: CameraMode, fps: number): void; // vario yumuşatması dt ile; değişmeyen metni yazmaz
   reset(): void; // vario tamponu + kart durumu sıfırlanır; yardım kartının açıklığı DEĞİŞMEZ
   dismissHelpOnFlightInput(): void; // ilk uçuş girdisinde yardım kartını kapatır (kapalıysa hiçbir şey yapmaz)
+  showMenu(onStart: () => void, attribution?: string): void; // giriş menüsünü kurar/gösterir, başlat butonuna odaklanır
+  hideMenu(): void; // menüyü CSS geçişiyle kapatır (yoksa hiçbir şey yapmaz)
 }
 
 // Kullanıcıya görünen tüm metinler tek yerde (AGENTS.md değişmez 6).
@@ -61,7 +63,29 @@ const TEXT = {
   crashedReasonFallback: 'Sebep belirtilmedi',
   resultHint: 'R ile tekrar uç',
   touchBadge: 'Bu simülatör klavye gerektirir',
+  menuTitle: 'PLANÖR',
+  menuTagline: 'Termali bul · Süzül · Yumuşak iniş yap',
+  menuStart: 'Uçuşa Başla',
+  menuStartHint: 'veya Enter tuşu',
+  menuHints: [
+    ['W A S D', 'Uçuş'],
+    ['Fare', 'Bakış'],
+    ['Tekerlek', 'Yakınlaş'],
+  ] as readonly (readonly [string, string])[],
 } as const;
+
+// Üstten görünüm planör logosu (inline SVG; dış varlık yok).
+const LOGO_SVG = '<svg viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg" focusable="false" aria-hidden="true">'
+  + '<circle cx="100" cy="100" r="88" fill="none" stroke="#ff6b1a" stroke-width="3" opacity="0.85"/>'
+  + '<circle cx="100" cy="100" r="79" fill="none" stroke="#ffffff" stroke-width="1" opacity="0.22"/>'
+  + '<circle cx="148" cy="50" r="10" fill="#ff6b1a"/>'
+  + '<path d="M22,84 L178,84 Q186,84 182,92 Q100,102 18,92 Q14,84 22,84 Z" fill="#ffffff"/>'
+  + '<path d="M22,84 L46,84 L42,95 Q24,94 18,92 Q14,84 22,84 Z" fill="#ff6b1a"/>'
+  + '<path d="M178,84 L154,84 L158,95 Q176,94 182,92 Q186,84 178,84 Z" fill="#ff6b1a"/>'
+  + '<path d="M96,166 C89,144 87,120 90,96 C92,76 96,58 100,46 C104,58 108,76 110,96 C113,120 111,144 104,166 Q100,174 96,166 Z" fill="#ffffff"/>'
+  + '<path d="M76,40 Q100,32 124,40 Q100,46 76,40 Z" fill="#ffffff"/>'
+  + '<ellipse cx="100" cy="122" rx="6.5" ry="15" fill="#182838"/>'
+  + '</svg>';
 
 const COMPASS_LETTERS = ['K', 'KD', 'D', 'GD', 'G', 'GB', 'B', 'KB'] as const;
 const VARIO_TAU_S = 0.25;
@@ -226,6 +250,44 @@ export function createHud(root: HTMLElement): HudHandle {
     make('span', 'hud-stats-sep', ' · '), make('span', '', `${TEXT.maxAltLabel} `), rMaxAltVal,
   );
   resultCard.append(resultTitle, crashReasonEl, resultStats, make('p', 'hud-card-hint', TEXT.resultHint));
+
+  // --- Giriş menüsü: ilk showMenu'de bir kez kurulur, sonra görünürlük değiştirir ---
+  let menuSection: HTMLElement | null = null;
+  let menuStartBtn: HTMLButtonElement | null = null;
+  let menuSourcesEl: HTMLElement | null = null;
+  let menuOnStart: (() => void) | null = null;
+
+  function ensureMenu(): void {
+    if (menuSection) return;
+    menuSection = make('section', 'menu');
+    menuSection.id = 'menu';
+    menuSection.hidden = true;
+    const card = make('div', 'menu-card');
+    const logo = make('div', 'menu-logo');
+    logo.innerHTML = LOGO_SVG;
+    const hints = make('div', 'menu-hints');
+    for (const [key, desc] of TEXT.menuHints) {
+      const hint = make('span', 'menu-hint');
+      hint.append(make('kbd', '', key), make('span', '', desc));
+      hints.append(hint);
+    }
+    menuStartBtn = make('button', 'menu-start', TEXT.menuStart);
+    menuStartBtn.type = 'button';
+    menuStartBtn.addEventListener('click', () => menuOnStart?.());
+    menuSourcesEl = make('p', 'menu-sources');
+    menuSourcesEl.hidden = true;
+    card.append(
+      logo,
+      make('h1', 'menu-title', TEXT.menuTitle),
+      make('p', 'menu-tagline', TEXT.menuTagline),
+      menuStartBtn,
+      make('p', 'menu-start-hint', TEXT.menuStartHint),
+      hints,
+      menuSourcesEl,
+    );
+    menuSection.append(card);
+    document.body.append(menuSection); // hudRoot menü süresince gizlenir; menü görünür kalmalı
+  }
 
   root.append(
     compass, thermalNav, landingNav, cameraLabel, cameraTransition, fpsLabel, statsPanel, speedPanel, altPanel,
@@ -454,5 +516,22 @@ export function createHud(root: HTMLElement): HudHandle {
     if (helpOpen) setHelp(false);
   }
 
-  return { update, reset, dismissHelpOnFlightInput };
+  function showMenu(onStart: () => void, attribution?: string): void {
+    ensureMenu();
+    menuOnStart = onStart;
+    if (menuSourcesEl) {
+      menuSourcesEl.textContent = attribution ?? '';
+      menuSourcesEl.hidden = !attribution;
+    }
+    if (!menuSection) return;
+    menuSection.hidden = false;
+    menuSection.classList.remove('is-closing');
+    menuStartBtn?.focus();
+  }
+
+  function hideMenu(): void {
+    menuSection?.classList.add('is-closing');
+  }
+
+  return { update, reset, dismissHelpOnFlightInput, showMenu, hideMenu };
 }

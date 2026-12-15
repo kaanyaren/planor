@@ -3,11 +3,8 @@ import { CONFIG, THERMALS } from './flightModel';
 import type { FlightState, Input } from './flightModel';
 
 // --- Dünya sabitleri (tek kaynak) ---
-const WORLD_SIZE_M = 8000;
+const WORLD_SIZE_M = 8000; // analitik yedek arazi gürültü koordinatı
 const HALF_WORLD_M = WORLD_SIZE_M / 2;
-const GRID_N = 256; // segment; köşe sayısı GRID_N + 1
-const GRID_VERTICES = GRID_N + 1;
-const CELL_SIZE_M = WORLD_SIZE_M / GRID_N;
 const SEED = 20261214;
 
 const COAST_BASE_M = 5;
@@ -20,40 +17,10 @@ const VALLEY_HEAD_BAND_M = 300;
 const EDGE_RING_RADIUS_M = 3000;
 const EDGE_BLEND_M = 1000;
 const EDGE_RISE_M = 650;
-const PLAIN_FLAT_RADIUS_M = 150;
-const PLAIN_BLEND_RADIUS_M = 500;
 const SLOPE_SAMPLE_M = 5;
 const TREE_SEED = 20261215;
-
-// Arazi renk eşikleri: yükseklik/eğim kırılımları (buildTerrainMesh).
-const ROCK_HEIGHT_M = 1500;
-const ROCK_HEIGHT_BAND_M = 250;
-const ROCK_SLOPE_DEG = 38;
-const ROCK_SLOPE_BAND_DEG = 16;
-const SNOW_LINE_M = 1900;
-const SNOW_BAND_M = 250;
-const TEA_HEIGHT_M = 320;
-const TEA_PARCEL_M = 220;
-const BEACH_Z_M = -2400;
-const BEACH_MAX_M = 2.5;
-
-// --- Şehir katmanı sabitleri ---
-// Tek 2048 doku tüm 8 km alanı kaplar (3,9 m/px); yol listesi doku ve bina yerleşimi tarafından paylaşılır.
-const CITY_TEXTURE_SIZE = 2048;
-const CITY_TEXTURE_SEED = 20261217;
-const CITY_X_MIN_M = -3300;
-const CITY_X_MAX_M = 3300;
-const CITY_Z_NORTH_M = -2400;
-const CITY_Z_SOUTH_M = 750;
-const CITY_CORE_X_M = 0;
-const CITY_CORE_Z_M = -1400;
-const CITY_VERTEX_MAX_HEIGHT_M = 220;
-const CITY_VERTEX_MAX_SLOPE_DEG = 20;
-const CITY_VERTEX_Z_MIN_M = -2500;
-// Slab kuzey kenarı kıyı çizgisini izler (batıdan doğuya); doku poligonu ve vertex maskesi aynı listeyi kullanır.
-const CITY_COAST_POINTS: ReadonlyArray<readonly [number, number]> = [
-  [-3300, -2120], [-2200, -2260], [-1000, -2360], [200, -2320], [1400, -2380], [2400, -2320], [3300, -2180],
-];
+const TEA_HEIGHT_M = 320; // ağaç dışlaması (çay parseli) eşiği
+const DETAIL_TILE_SIZE = 256;
 
 interface WorldRect {
   xMin: number;
@@ -62,132 +29,11 @@ interface WorldRect {
   zMax: number;
 }
 
-const RUNWAY_RECT: WorldRect = { xMin: 1400, xMax: 3400, zMin: -2550, zMax: -2490 };
-// Havalimanı kompleksi tek rect: plato + bina/ağaç dışlaması aynı sınırı paylaşır.
+// Ağaç dışlamaları için korunan dikdörtgenler (şehir katmanı silindi, yalnız bunlar kaldı).
 const AIRPORT_RECT: WorldRect = { xMin: 1400, xMax: 3450, zMin: -2560, zMax: -2210 };
-// Havalimanı platosu: kenar halkasının doğu yokuşunu keser, pist/apron/terminal düz durur.
-const RUNWAY_ELEVATION_M = 3;
-const AIRPORT_FLAT_FEATHER_M = 500;
-const APRON_RECT: WorldRect = { xMin: 1900, xMax: 2850, zMin: -2344, zMax: -2224 };
-const AIRPORT_FLAT_RECTS: ReadonlyArray<WorldRect> = [AIRPORT_RECT];
-const TAXIWAY_C_RECT: WorldRect = { xMin: 1500, xMax: 3300, zMin: -2366, zMax: -2344 };
-const TAXI_CONNECTOR_XS: ReadonlyArray<number> = [1600, 2100, 2600, 3200];
-const TAXI_CONNECTORS: ReadonlyArray<WorldRect> = TAXI_CONNECTOR_XS.map((x) => ({
-  xMin: x - 11.5,
-  xMax: x + 11.5,
-  zMin: -2490,
-  zMax: -2366,
-}));
 const PORT_RECT: WorldRect = { xMin: 600, xMax: 1250, zMin: -2550, zMax: -2250 };
-const GANITA_RECT: WorldRect = { xMin: -2900, xMax: -1800, zMin: -2350, zMax: -2150 };
-const BOZTEPE_RECT: WorldRect = { xMin: -400, xMax: 400, zMin: 1000, zMax: 1600 };
-const TEA_GRID_RECT: WorldRect = { xMin: -3400, xMax: 3400, zMin: -2400, zMax: 1500 };
-
-const PLAZA_POS = { x: 0, z: 0 };
-const PLAZA_RADIUS_M = 220;
-const PLAZA_CLEAR_RADIUS_M = 240;
-const AYASOFYA_POS = { x: -1150, z: -1850 };
-const AYASOFYA_PARK_RADIUS_M = 150;
-const AYASOFYA_CLEAR_RADIUS_M = 170;
 const STADIUM_POS = { x: -2350, z: -1950 };
 const STADIUM_CLEAR_RADIUS_M = 260;
-const KOSK_POS = { x: 1150, z: 950 };
-const KOSK_CLEAR_RADIUS_M = 120;
-const TERMINAL_POS = { x: 2375, z: -2215 };
-const BOZTEPE_PAVILION_POS = { x: 0, z: 1350 };
-
-const ROAD_MAIN_M = 26;
-const ROAD_MID_M = 16;
-const ROAD_LINK_M = 12;
-const ROAD_CLEARANCE_M = 18; // yol koridoru = yarı genişlik + bu pay
-
-interface RoadLine {
-  points: ReadonlyArray<readonly [number, number]>;
-  widthM: number;
-}
-
-const DEGERMENDERE_POINTS: ReadonlyArray<readonly [number, number]> = [
-  [-900, -1800], [-1500, -600], [-2100, 600], [-2300, 1800],
-];
-// Doku ve bina yerleşimi aynı listeyi kullanır; koridor dışı bina konmaz.
-const ROAD_LINES: ReadonlyArray<RoadLine> = [
-  { points: [[-3400, -2120], [-2000, -2250], [-500, -2320], [1000, -2280], [2500, -2320], [3400, -2180]], widthM: ROAD_MAIN_M }, // sahil bulvarı
-  { points: [[-1200, -1650], [800, -1650]], widthM: ROAD_MAIN_M }, // Uzun Sokak ekseni
-  { points: [[0, -1400], [80, -600], [200, 300]], widthM: ROAD_MAIN_M }, // Maraş Caddesi
-  { points: [[-2800, -200], [0, 450], [2800, 200]], widthM: ROAD_MAIN_M }, // Tanjant yayı
-  { points: DEGERMENDERE_POINTS, widthM: ROAD_MID_M }, // Değirmendere yolu
-  { points: [[-2100, -2250], [-2100, 250]], widthM: ROAD_LINK_M },
-  { points: [[-1400, -2250], [-1400, 250]], widthM: ROAD_LINK_M },
-  { points: [[-700, -2250], [-700, 250]], widthM: ROAD_LINK_M },
-  { points: [[0, -2250], [0, 250]], widthM: ROAD_LINK_M },
-  { points: [[700, -2250], [700, 250]], widthM: ROAD_LINK_M },
-  { points: [[1400, -2250], [1400, 250]], widthM: ROAD_LINK_M },
-  { points: [[2100, -2250], [2100, 250]], widthM: ROAD_LINK_M },
-  { points: [[600, -2100], [2500, -2320], [2375, -2215]], widthM: ROAD_MID_M }, // havalimanı yolu (terminal önü)
-];
-// Vadi şeritleri Değirmendere yoluna ±120 m paralel (doğu Değirmendere, batı Zağnos).
-const VALLEY_OFFSET_M = 120;
-const VALLEY_WIDTH_M = 44;
-const VALLEY_LINES: ReadonlyArray<RoadLine> = [-VALLEY_OFFSET_M, VALLEY_OFFSET_M].map((offsetM) => ({
-  points: DEGERMENDERE_POINTS.map(([x, z]) => [x + offsetM, z] as const),
-  widthM: VALLEY_WIDTH_M,
-}));
-
-const BUILDING_SEED = 20261218;
-const BUILDING_CAP = 3000;
-const LOT_STEP_M = 38;
-const LOT_JITTER_M = 12;
-const LOT_X_MIN_M = -3250;
-const LOT_X_MAX_M = 3250;
-const LOT_Z_MIN_M = -2350;
-const LOT_Z_MAX_M = 700;
-const BUILDING_MAX_HEIGHT_M = 200;
-const BUILDING_MAX_SLOPE_DEG = 14;
-const BUILDING_EMBED_M = 2.5;
-const BUILDING_MIN_GROUND_M = 1; // kıyı platosu kotu düşük; deniz coastZAt/plaj ile elenir, h<3 filtresi kıyı şeridini boşaltır
-const BUILDING_HASH_CELL_M = 32;
-const BUILDING_VALLEY_CLEAR_M = 60;
-// Archetype nominal boyutları: A3 toplamı alt 21 m + üst 9 m geri çekmeli kütle.
-const BUILDING_NOMINALS: Record<BuildingArchetype, { w: number; h: number; d: number }> = {
-  A1: { w: 12, h: 6, d: 12 },
-  A2: { w: 18, h: 15, d: 18 },
-  A3: { w: 24, h: 30, d: 24 },
-};
-const BUILDING_FACADE_BASES: ReadonlyArray<string> = ['#f0e9da', '#e7d6b4', '#cdcdc7'];
-const BUILDING_ROOF_PITCHED_COLORS: ReadonlyArray<string> = ['#8a4a38', '#965446', '#7a4a3a', '#4c4f55', '#6e7278'];
-const BUILDING_ROOF_FLAT_COLORS: ReadonlyArray<string> = ['#8f8c84', '#7d7f85', '#9a9186', '#5c6066'];
-const CONTAINER_STEP_X_M = 56;
-const CONTAINER_STEP_Z_M = 36;
-const CONTAINER_MARGIN_M = 25;
-const CITY_LOT_TEXTURE_STEP_M = 55;
-const CITY_LOT_TEXTURE_STREET_M = 10;
-// Pist işaretleri (PLAN.md §6, ICAO uyarlaması): doku ölçeği 3,9 m/px olduğu için boyutlar büyütülür.
-const RUNWAY_SHOULDER_M = 7.5;
-const RUNWAY_SWY_M = 60;
-const RUNWAY_EDGE_WIDTH_M = 3;
-const RUNWAY_CENTER_STRIPE_M = 36;
-const RUNWAY_CENTER_GAP_M = 24;
-const RUNWAY_CENTER_WIDTH_M = 3;
-const RUNWAY_THRESHOLD_OFFSET_M = 66; // SWY 60 m + 6 m boşluk
-const RUNWAY_THRESHOLD_LENGTH_M = 45;
-const RUNWAY_THRESHOLD_WIDTH_M = 4;
-const RUNWAY_THRESHOLD_STEP_M = 8; // 4 m çizgi + 4 m aralık
-const RUNWAY_THRESHOLD_COUNT = 8;
-const RUNWAY_AIMING_OFFSET_M = 360; // pist ucundan merkez konum
-const RUNWAY_AIMING_LENGTH_M = 45;
-const RUNWAY_AIMING_WIDTH_M = 9;
-const RUNWAY_MARKING_OFFSET_M = 20; // aiming/TDZ bar merkezlerinin merkez hattından uzaklığı
-const RUNWAY_TDZ_BAR_LENGTH_M = 22.5;
-const RUNWAY_TDZ_BAR_WIDTH_M = 4;
-const RUNWAY_TDZ_STEP_M = 150;
-const RUNWAY_NUMBER_OFFSET_M = 135; // pist ucundan: 60 SWY + 45 eşik + 30 pay
-const RUNWAY_NUMBER_HEIGHT_M = 60;
-const TAXIWAY_CENTER_LINE_PX = 1.2;
-const ROAD_CENTER_LINE_PX = 1.2;
-const ROAD_CENTER_DASH_PX = 12;
-const ROAD_CENTER_GAP_PX = 10;
-const CITY_GRAIN_MIN = 0.88;
-const DETAIL_TILE_SIZE = 256;
 
 // Gökyüzü/ışık (PLAN.md §6): ufuk rengi sisle birebir aynı; güneş güneybatıda, alçak-orta yükseklikte.
 const HORIZON_COLOR_HEX = 0x87b5d6;
@@ -230,12 +76,6 @@ function clampControlInput(value: number): number {
 function smoothstep01(value: number): number {
   const t = clamp01(value);
   return t * t * (3 - 2 * t);
-}
-
-function plainFactorAt(radiusM: number): number {
-  if (radiusM <= PLAIN_FLAT_RADIUS_M) return 1;
-  if (radiusM >= PLAIN_BLEND_RADIUS_M) return 0;
-  return 1 - smoothstep01((radiusM - PLAIN_FLAT_RADIUS_M) / (PLAIN_BLEND_RADIUS_M - PLAIN_FLAT_RADIUS_M));
 }
 
 // Tohumlu kafes hash'i (mulberry32 tarzı karıştırma); çağrı sırasından bağımsız, deterministik.
@@ -304,74 +144,130 @@ function rawHeightAt(x: number, z: number): number {
   return Math.max(height, 0) * smoothstep01((z + 3000) / 700);
 }
 
-function vertexIndex(ix: number, iz: number): number {
-  return iz * GRID_VERTICES + ix;
+// --- DEM örnekleyici + veri yükleme ---
+// Aktif DEM createWorld başında data'dan atanır; heightAt DEM varsa bilinear, yoksa prosedürel rawHeightAt döner.
+let activeDem: Int16Array | null = null;
+let activeMeta: WorldMeta | null = null;
+
+export interface WorldMetaDem {
+  spacingM: number;
+  w: number;
+  h: number;
+  file: string;
 }
 
-// TEK üçgen bölünmesi: her hücre köşegeni (x1,z0)-(x0,z1) kullanır.
-// Üçgenler (sırasız): [(x0,z0),(x1,z0),(x0,z1)] ve [(x1,z0),(x1,z1),(x0,z1)].
-// Aşağıdaki dizi sırası +Y normale bakacak şekilde çevrilmiştir; köşegen aynıdır.
-// Hem arazi mesh'i hem heightAt sampler'ı bu yardımcıyı kullanır.
-function cellTriangles(ix: number, iz: number): [[number, number, number], [number, number, number]] {
-  const i00 = vertexIndex(ix, iz);
-  const i10 = vertexIndex(ix + 1, iz);
-  const i01 = vertexIndex(ix, iz + 1);
-  const i11 = vertexIndex(ix + 1, iz + 1);
-  return [
-    [i00, i01, i10],
-    [i10, i01, i11],
-  ];
+export interface WorldMetaSat {
+  z: number;
+  xMin: number;
+  xMax: number;
+  yMin: number;
+  yMax: number;
 }
 
-// Dikdörtgen dışına uzaklık (içeride 0); havalimanı platosu yumuşak geçişi için.
-function rectDistanceM(x: number, z: number, rect: WorldRect): number {
-  const dx = Math.max(rect.xMin - x, 0, x - rect.xMax);
-  const dz = Math.max(rect.zMin - z, 0, z - rect.zMax);
-  return Math.hypot(dx, dz);
+export interface WorldMeta {
+  originLon: number;
+  originLat: number;
+  metersPerDegLon: number;
+  metersPerDegLat: number;
+  xMin: number;
+  xMax: number;
+  zMin: number;
+  zMax: number;
+  dem: WorldMetaDem;
+  sat: WorldMetaSat;
+  sources?: { attribution?: string; [key: string]: unknown };
 }
 
-function buildHeightfield(): Float32Array {
-  const heights = new Float32Array(GRID_VERTICES * GRID_VERTICES);
-  const centerRawM = rawHeightAt(0, 0); // ovanın düz değeri: düzleştirme öncesi merkez yüksekliği
-  for (let iz = 0; iz < GRID_VERTICES; iz++) {
-    for (let ix = 0; ix < GRID_VERTICES; ix++) {
-      const x = -HALF_WORLD_M + ix * CELL_SIZE_M;
-      const z = -HALF_WORLD_M + iz * CELL_SIZE_M;
-      const raw = rawHeightAt(x, z);
-      const plain = plainFactorAt(Math.hypot(x, z));
-      let h = raw + (centerRawM - raw) * plain;
-      // Havalimanı platosu aynı yükseklik alanından gelir: mesh ve terrainAt birlikte düzleşir.
-      let flatDistM = Infinity;
-      for (const rect of AIRPORT_FLAT_RECTS) flatDistM = Math.min(flatDistM, rectDistanceM(x, z, rect));
-      const flatFactor = 1 - smoothstep01(flatDistM / AIRPORT_FLAT_FEATHER_M);
-      if (flatFactor > 0) h += (RUNWAY_ELEVATION_M - h) * flatFactor;
-      heights[vertexIndex(ix, iz)] = h;
+export interface WorldData {
+  meta: WorldMeta | null;
+  dem: Int16Array | null;
+}
+
+export type WorldProgressFn = (pct: number, label: string) => void;
+
+const DATA_BASE_URL = import.meta.env.BASE_URL || './';
+
+function dataUrl(path: string): string {
+  const base = DATA_BASE_URL.endsWith('/') ? DATA_BASE_URL : `${DATA_BASE_URL}/`;
+  return `${base}${path}`;
+}
+
+async function fetchDemBin(meta: WorldMeta, onProgress?: WorldProgressFn): Promise<Int16Array> {
+  const res = await fetch(dataUrl(`data/${meta.dem.file}`));
+  if (!res.ok || !res.body) throw new Error(`dem.bin HTTP ${res.status}`);
+  const total = Number(res.headers.get('content-length')) || 0;
+  const expected = meta.dem.w * meta.dem.h * 2;
+  let buf = new Uint8Array(total > 0 ? total : expected);
+  let received = 0;
+  const reader = res.body.getReader();
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (!value || value.length === 0) continue;
+    if (received + value.length > buf.length) {
+      const grown = new Uint8Array(Math.max(buf.length * 2, received + value.length));
+      grown.set(buf.subarray(0, received));
+      buf = grown;
+    }
+    buf.set(value, received);
+    received += value.length;
+    if (total > 0) onProgress?.(15 + Math.round((received / total) * 60), 'Yükseklik verisi indiriliyor');
+  }
+  if (received < expected) throw new Error(`dem.bin kısa: ${received}/${expected} bayt`);
+  const view = buf.slice(0, expected);
+  return new Int16Array(view.buffer, view.byteOffset, meta.dem.w * meta.dem.h);
+}
+
+export async function loadWorldData(onProgress?: WorldProgressFn): Promise<WorldData> {
+  let meta: WorldMeta | null = null;
+  try {
+    const res = await fetch(dataUrl('data/meta.json'));
+    if (!res.ok) throw new Error(`meta.json HTTP ${res.status}`);
+    meta = (await res.json()) as WorldMeta;
+    onProgress?.(15, 'Veri bilgileri alındı');
+  } catch (err) {
+    console.warn('[world] meta.json yüklenemedi, analitik arazi kullanılacak:', err);
+  }
+  let dem: Int16Array | null = null;
+  if (meta?.dem) {
+    try {
+      dem = await fetchDemBin(meta, onProgress);
+    } catch (err) {
+      console.warn('[world] dem.bin yüklenemedi, analitik arazi kullanılacak:', err);
+      dem = null;
     }
   }
-  return heights;
+  onProgress?.(80, 'Arazi hazırlanıyor');
+  return { meta, dem };
 }
 
-const HEIGHTFIELD = buildHeightfield();
+function demHeightAt(x: number, z: number): number | null {
+  const meta = activeMeta;
+  const dem = activeDem;
+  if (!meta || !dem || !Number.isFinite(x) || !Number.isFinite(z)) return null;
+  const d = meta.dem;
+  if (!d) return null;
+  const col = (x - meta.xMin) / d.spacingM;
+  const row = (z - meta.zMin) / d.spacingM;
+  if (col < 0 || row < 0 || col > d.w - 1 || row > d.h - 1) return null;
+  const x0 = Math.floor(col);
+  const y0 = Math.floor(row);
+  const x1 = Math.min(d.w - 1, x0 + 1);
+  const y1 = Math.min(d.h - 1, y0 + 1);
+  const fx = col - x0;
+  const fy = row - y0;
+  const h00 = dem[y0 * d.w + x0];
+  const h10 = dem[y0 * d.w + x1];
+  const h01 = dem[y1 * d.w + x0];
+  const h11 = dem[y1 * d.w + x1];
+  return (h00 * (1 - fx) + h10 * fx) * (1 - fy) + (h01 * (1 - fx) + h11 * fx) * fy;
+}
 
-// Ham üçgen sampler: tahsissiz skaler yol; hücre içi (u,v) + mesh ile aynı köşegen.
-// heights indeksi: base = iz*GRID_VERTICES+ix (→h00), +1 →h10, +GRID_VERTICES →h01, +GRID_VERTICES+1 →h11.
 function heightAt(x: number, z: number): number {
-  const cx = Number.isNaN(x) ? 0 : Math.min(HALF_WORLD_M, Math.max(-HALF_WORLD_M, x));
-  const cz = Number.isNaN(z) ? 0 : Math.min(HALF_WORLD_M, Math.max(-HALF_WORLD_M, z));
-  const fx = (cx + HALF_WORLD_M) / CELL_SIZE_M;
-  const fz = (cz + HALF_WORLD_M) / CELL_SIZE_M;
-  const ix = Math.min(GRID_N - 1, Math.max(0, Math.floor(fx)));
-  const iz = Math.min(GRID_N - 1, Math.max(0, Math.floor(fz)));
-  const u = clamp01(fx - ix);
-  const v = clamp01(fz - iz);
-  const base = iz * GRID_VERTICES + ix;
-  const h00 = HEIGHTFIELD[base];
-  const h10 = HEIGHTFIELD[base + 1];
-  const h01 = HEIGHTFIELD[base + GRID_VERTICES];
-  const h11 = HEIGHTFIELD[base + GRID_VERTICES + 1];
-  // Köşegen (x1,z0)-(x0,z1): u+v<=1 ilk üçgen [h00,h01,h10], aksi hâlde ikinci [h10,h01,h11].
-  if (u + v <= 1) return (1 - u - v) * h00 + v * h01 + u * h10;
-  return (1 - v) * h10 + (1 - u) * h01 + (u + v - 1) * h11;
+  const cx = Number.isFinite(x) ? x : 0;
+  const cz = Number.isFinite(z) ? z : 0;
+  const demH = demHeightAt(cx, cz);
+  return demH !== null ? demH : rawHeightAt(cx, cz);
 }
 
 function gradientAt(x: number, z: number): { dhdx: number; dhdz: number } {
@@ -389,304 +285,10 @@ function terrainAt(x: number, z: number): { y: number; slopeDeg: number } {
   return { y, slopeDeg: (Math.atan(Math.hypot(dhdx, dhdz)) * 180) / Math.PI };
 }
 
-// --- Şehir yardımcıları (doku + vertex maskesi + bina yerleşimi aynı sabitleri kullanır) ---
-
-function coastZAt(x: number): number {
-  const points = CITY_COAST_POINTS;
-  if (x <= points[0][0]) return points[0][1];
-  const last = points[points.length - 1];
-  if (x >= last[0]) return last[1];
-  for (let i = 0; i < points.length - 1; i++) {
-    const [x0, z0] = points[i];
-    const [x1, z1] = points[i + 1];
-    if (x >= x0 && x <= x1) return z0 + ((x - x0) / (x1 - x0)) * (z1 - z0);
-  }
-  return last[1];
-}
-
-function inCitySlab(x: number, z: number): boolean {
-  return x >= CITY_X_MIN_M && x <= CITY_X_MAX_M && z >= coastZAt(x) && z <= CITY_Z_SOUTH_M;
-}
-
 function inRect(x: number, z: number, rect: WorldRect, marginM = 0): boolean {
   return x >= rect.xMin - marginM && x <= rect.xMax + marginM && z >= rect.zMin - marginM && z <= rect.zMax + marginM;
 }
 
-function distanceToSegment(x: number, z: number, ax: number, az: number, bx: number, bz: number): number {
-  const dx = bx - ax;
-  const dz = bz - az;
-  const len2 = dx * dx + dz * dz;
-  const t = len2 === 0 ? 0 : clamp01(((x - ax) * dx + (z - az) * dz) / len2);
-  return Math.hypot(x - (ax + dx * t), z - (az + dz * t));
-}
-
-// --- Arazi dokusu (tek 2048 canvas, runtime prosedürel; dış asset yok) ---
-// Baz beyazdır: doku vertex renkleriyle çarpılır, şehir dışı biyom renkleri aynen görünür.
-function buildTerrainTexture(maxAnisotropy: number): THREE.CanvasTexture {
-  const size = CITY_TEXTURE_SIZE;
-  const pxPerM = size / WORLD_SIZE_M; // 0,256 px/m → 3,9 m/px
-  const toPx = (valueM: number): number => (valueM + HALF_WORLD_M) * pxPerM;
-
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) throw new Error('Arazi dokusu için 2D canvas bağlamı gerekli.');
-  ctx.fillStyle = '#ffffff';
-  ctx.fillRect(0, 0, size, size);
-
-  // Çay parsel ızgarası önce çizilir: şehir slabı üstüne basınca şehirde kaybolur.
-  ctx.strokeStyle = 'rgba(38, 77, 42, 0.18)';
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  for (let x = TEA_GRID_RECT.xMin; x <= TEA_GRID_RECT.xMax; x += TEA_PARCEL_M) {
-    for (let z = TEA_GRID_RECT.zMin; z < TEA_GRID_RECT.zMax; z += TEA_PARCEL_M) {
-      if (heightAt(x, z + TEA_PARCEL_M / 2) >= TEA_HEIGHT_M) continue;
-      ctx.moveTo(toPx(x), toPx(z));
-      ctx.lineTo(toPx(x), toPx(z + TEA_PARCEL_M));
-    }
-  }
-  for (let z = TEA_GRID_RECT.zMin; z <= TEA_GRID_RECT.zMax; z += TEA_PARCEL_M) {
-    for (let x = TEA_GRID_RECT.xMin; x < TEA_GRID_RECT.xMax; x += TEA_PARCEL_M) {
-      if (heightAt(x + TEA_PARCEL_M / 2, z) >= TEA_HEIGHT_M) continue;
-      ctx.moveTo(toPx(x), toPx(z));
-      ctx.lineTo(toPx(x + TEA_PARCEL_M), toPx(z));
-    }
-  }
-  ctx.stroke();
-
-  const traceCitySlab = (): void => {
-    ctx.beginPath();
-    CITY_COAST_POINTS.forEach(([x, z], i) => {
-      if (i === 0) ctx.moveTo(toPx(x), toPx(z));
-      else ctx.lineTo(toPx(x), toPx(z));
-    });
-    ctx.lineTo(toPx(CITY_X_MAX_M), toPx(CITY_Z_SOUTH_M));
-    ctx.lineTo(toPx(CITY_X_MIN_M), toPx(CITY_Z_SOUTH_M));
-    ctx.closePath();
-  };
-  traceCitySlab();
-  ctx.fillStyle = '#e8e2d4';
-  ctx.fill();
-
-  // Blok dokusu: ~55 m lotlarda tohumlu tonlar; sokak aralıkları bazdan görünür.
-  const rng = mulberry32(CITY_TEXTURE_SEED);
-  const lotTones = ['rgba(190, 183, 165, 0.5)', 'rgba(210, 203, 188, 0.5)', 'rgba(170, 162, 148, 0.45)', 'rgba(222, 215, 200, 0.5)'];
-  ctx.save();
-  traceCitySlab();
-  ctx.clip();
-  for (let gx = CITY_X_MIN_M; gx < CITY_X_MAX_M; gx += CITY_LOT_TEXTURE_STEP_M) {
-    for (let gz = CITY_Z_NORTH_M; gz < CITY_Z_SOUTH_M; gz += CITY_LOT_TEXTURE_STEP_M) {
-      ctx.fillStyle = lotTones[Math.floor(rng() * lotTones.length)];
-      const inset = CITY_LOT_TEXTURE_STREET_M / 2;
-      ctx.fillRect(toPx(gx + inset), toPx(gz + inset), (CITY_LOT_TEXTURE_STEP_M - CITY_LOT_TEXTURE_STREET_M) * pxPerM, (CITY_LOT_TEXTURE_STEP_M - CITY_LOT_TEXTURE_STREET_M) * pxPerM);
-    }
-  }
-  ctx.restore();
-
-  const strokePolyline = (line: RoadLine, style: string, dash: number[], widthM = line.widthM): void => {
-    ctx.strokeStyle = style;
-    ctx.lineWidth = Math.max(1, widthM * pxPerM);
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    ctx.setLineDash(dash);
-    ctx.beginPath();
-    line.points.forEach(([x, z], i) => {
-      if (i === 0) ctx.moveTo(toPx(x), toPx(z));
-      else ctx.lineTo(toPx(x), toPx(z));
-    });
-    ctx.stroke();
-    ctx.setLineDash([]);
-  };
-  // Vadi şeritleri yollardan önce: yol üstünden geçer.
-  for (const line of VALLEY_LINES) strokePolyline(line, 'rgba(74, 122, 92, 0.55)', []);
-
-  // Parklar yeşil çarpandır; vertex rengini yeşile çeker.
-  ctx.fillStyle = 'rgba(127, 174, 98, 0.9)';
-  const parkCircle = (cx: number, cz: number, radiusM: number): void => {
-    ctx.beginPath();
-    ctx.arc(toPx(cx), toPx(cz), radiusM * pxPerM, 0, Math.PI * 2);
-    ctx.fill();
-  };
-  const parkRect = (rect: WorldRect): void => {
-    ctx.fillRect(toPx(rect.xMin), toPx(rect.zMin), (rect.xMax - rect.xMin) * pxPerM, (rect.zMax - rect.zMin) * pxPerM);
-  };
-  parkCircle(PLAZA_POS.x, PLAZA_POS.z, PLAZA_RADIUS_M);
-  parkCircle(AYASOFYA_POS.x, AYASOFYA_POS.z, AYASOFYA_PARK_RADIUS_M);
-  parkRect(GANITA_RECT);
-  parkRect(BOZTEPE_RECT);
-  parkRect({ xMin: STADIUM_POS.x - 60, xMax: STADIUM_POS.x + 60, zMin: STADIUM_POS.z - 40, zMax: STADIUM_POS.z + 40 });
-
-  // Liman rıhtımı + apron betonları.
-  ctx.fillStyle = '#cfd2d0';
-  ctx.fillRect(toPx(PORT_RECT.xMin), toPx(PORT_RECT.zMin), (PORT_RECT.xMax - PORT_RECT.xMin) * pxPerM, (PORT_RECT.zMax - PORT_RECT.zMin) * pxPerM);
-  ctx.fillStyle = '#c4c7c5';
-  ctx.fillRect(toPx(APRON_RECT.xMin), toPx(APRON_RECT.zMin), (APRON_RECT.xMax - APRON_RECT.xMin) * pxPerM, (APRON_RECT.zMax - APRON_RECT.zMin) * pxPerM);
-
-  // Taksiyolu C + bağlantıları asfalt.
-  ctx.fillStyle = '#3c3f42';
-  ctx.fillRect(toPx(TAXIWAY_C_RECT.xMin), toPx(TAXIWAY_C_RECT.zMin), (TAXIWAY_C_RECT.xMax - TAXIWAY_C_RECT.xMin) * pxPerM, (TAXIWAY_C_RECT.zMax - TAXIWAY_C_RECT.zMin) * pxPerM);
-  for (const rect of TAXI_CONNECTORS) {
-    ctx.fillRect(toPx(rect.xMin), toPx(rect.zMin), (rect.xMax - rect.xMin) * pxPerM, (rect.zMax - rect.zMin) * pxPerM);
-  }
-
-  // Pist omuzları asfalttan önce: z yönünde ±7,5 m açık şerit.
-  ctx.fillStyle = '#b5b2a8';
-  ctx.fillRect(
-    toPx(RUNWAY_RECT.xMin),
-    toPx(RUNWAY_RECT.zMin - RUNWAY_SHOULDER_M),
-    (RUNWAY_RECT.xMax - RUNWAY_RECT.xMin) * pxPerM,
-    (RUNWAY_RECT.zMax - RUNWAY_RECT.zMin + RUNWAY_SHOULDER_M * 2) * pxPerM,
-  );
-  // Pist asfaltı.
-  ctx.fillStyle = '#3c3f42';
-  ctx.fillRect(toPx(RUNWAY_RECT.xMin), toPx(RUNWAY_RECT.zMin), (RUNWAY_RECT.xMax - RUNWAY_RECT.xMin) * pxPerM, (RUNWAY_RECT.zMax - RUNWAY_RECT.zMin) * pxPerM);
-
-  const runwayCenterZ = (RUNWAY_RECT.zMin + RUNWAY_RECT.zMax) / 2;
-  // SWY uç bantları: biraz açık gri zemin + beyaz şevron (çift eğik çizgi).
-  ctx.fillStyle = '#4a4d50';
-  ctx.fillRect(toPx(RUNWAY_RECT.xMin), toPx(RUNWAY_RECT.zMin), RUNWAY_SWY_M * pxPerM, (RUNWAY_RECT.zMax - RUNWAY_RECT.zMin) * pxPerM);
-  ctx.fillRect(toPx(RUNWAY_RECT.xMax - RUNWAY_SWY_M), toPx(RUNWAY_RECT.zMin), RUNWAY_SWY_M * pxPerM, (RUNWAY_RECT.zMax - RUNWAY_RECT.zMin) * pxPerM);
-  ctx.strokeStyle = '#ffffff';
-  ctx.lineWidth = Math.max(1, 3 * pxPerM);
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  ctx.beginPath();
-  for (let x = RUNWAY_RECT.xMin + 5; x < RUNWAY_RECT.xMin + RUNWAY_SWY_M; x += 20) {
-    ctx.moveTo(toPx(x + 15), toPx(RUNWAY_RECT.zMin + 7));
-    ctx.lineTo(toPx(x), toPx(runwayCenterZ));
-    ctx.lineTo(toPx(x + 15), toPx(RUNWAY_RECT.zMax - 7));
-  }
-  for (let x = RUNWAY_RECT.xMax - RUNWAY_SWY_M + 5; x < RUNWAY_RECT.xMax; x += 20) {
-    ctx.moveTo(toPx(x), toPx(RUNWAY_RECT.zMin + 7));
-    ctx.lineTo(toPx(x + 15), toPx(runwayCenterZ));
-    ctx.lineTo(toPx(x), toPx(RUNWAY_RECT.zMax - 7));
-  }
-  ctx.stroke();
-
-  // Pist işaretleri: kenarlar, merkez, eşikler, aiming, TDZ, numaralar.
-  ctx.strokeStyle = '#ffffff';
-  ctx.lineWidth = Math.max(1, RUNWAY_EDGE_WIDTH_M * pxPerM);
-  ctx.beginPath();
-  ctx.moveTo(toPx(RUNWAY_RECT.xMin), toPx(RUNWAY_RECT.zMin + 3));
-  ctx.lineTo(toPx(RUNWAY_RECT.xMax), toPx(RUNWAY_RECT.zMin + 3));
-  ctx.moveTo(toPx(RUNWAY_RECT.xMin), toPx(RUNWAY_RECT.zMax - 3));
-  ctx.lineTo(toPx(RUNWAY_RECT.xMax), toPx(RUNWAY_RECT.zMax - 3));
-  ctx.stroke();
-  ctx.lineWidth = Math.max(1, RUNWAY_CENTER_WIDTH_M * pxPerM);
-  ctx.setLineDash([RUNWAY_CENTER_STRIPE_M * pxPerM, RUNWAY_CENTER_GAP_M * pxPerM]);
-  ctx.beginPath();
-  ctx.moveTo(toPx(RUNWAY_RECT.xMin + RUNWAY_THRESHOLD_OFFSET_M), toPx(runwayCenterZ));
-  ctx.lineTo(toPx(RUNWAY_RECT.xMax - RUNWAY_THRESHOLD_OFFSET_M), toPx(runwayCenterZ));
-  ctx.stroke();
-  ctx.setLineDash([]);
-  ctx.fillStyle = '#ffffff';
-  for (let i = 0; i < RUNWAY_THRESHOLD_COUNT; i++) {
-    const z = RUNWAY_RECT.zMin + i * RUNWAY_THRESHOLD_STEP_M;
-    ctx.fillRect(toPx(RUNWAY_RECT.xMin + RUNWAY_THRESHOLD_OFFSET_M), toPx(z), RUNWAY_THRESHOLD_LENGTH_M * pxPerM, RUNWAY_THRESHOLD_WIDTH_M * pxPerM);
-    ctx.fillRect(toPx(RUNWAY_RECT.xMax - RUNWAY_THRESHOLD_OFFSET_M - RUNWAY_THRESHOLD_LENGTH_M), toPx(z), RUNWAY_THRESHOLD_LENGTH_M * pxPerM, RUNWAY_THRESHOLD_WIDTH_M * pxPerM);
-  }
-  const aimingBar = (centerX: number): void => {
-    for (const sideZ of [runwayCenterZ - RUNWAY_MARKING_OFFSET_M, runwayCenterZ + RUNWAY_MARKING_OFFSET_M]) {
-      ctx.fillRect(
-        toPx(centerX - RUNWAY_AIMING_LENGTH_M / 2),
-        toPx(sideZ - RUNWAY_AIMING_WIDTH_M / 2),
-        RUNWAY_AIMING_LENGTH_M * pxPerM,
-        RUNWAY_AIMING_WIDTH_M * pxPerM,
-      );
-    }
-  };
-  aimingBar(RUNWAY_RECT.xMin + RUNWAY_AIMING_OFFSET_M);
-  aimingBar(RUNWAY_RECT.xMax - RUNWAY_AIMING_OFFSET_M);
-  // TDZ: eşik hattından (SWY bitimi) 150 m adımlarla 1-2-3 çift grupları.
-  const tdzBars = (thresholdX: number, direction: 1 | -1): void => {
-    for (let group = 1; group <= 3; group++) {
-      const stationX = thresholdX + direction * group * RUNWAY_TDZ_STEP_M;
-      for (let pair = 0; pair < group; pair++) {
-        const pairX = stationX + direction * (pair - (group - 1) / 2) * 45;
-        for (const sideZ of [runwayCenterZ - RUNWAY_MARKING_OFFSET_M, runwayCenterZ + RUNWAY_MARKING_OFFSET_M]) {
-          ctx.fillRect(
-            toPx(pairX - RUNWAY_TDZ_BAR_LENGTH_M / 2),
-            toPx(sideZ - RUNWAY_TDZ_BAR_WIDTH_M / 2),
-            RUNWAY_TDZ_BAR_LENGTH_M * pxPerM,
-            RUNWAY_TDZ_BAR_WIDTH_M * pxPerM,
-          );
-        }
-      }
-    }
-  };
-  tdzBars(RUNWAY_RECT.xMin + RUNWAY_SWY_M, 1);
-  tdzBars(RUNWAY_RECT.xMax - RUNWAY_SWY_M, -1);
-  // Pist numaraları: ponytail: gerçek 18 m ≈ 4,6 px erir; okunaklı olsun diye 60 m boyanır.
-  ctx.font = `bold ${RUNWAY_NUMBER_HEIGHT_M * pxPerM}px sans-serif`;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  const runwayNumber = (text: string, x: number, rotation: number): void => {
-    ctx.save();
-    ctx.translate(toPx(x), toPx(runwayCenterZ));
-    ctx.rotate(rotation);
-    ctx.fillText(text, 0, 0);
-    ctx.restore();
-  };
-  // Yaklaşan pilot okur: metin üstü iniş yönüne (far uca) bakar; batı +90°, doğu −90°.
-  runwayNumber('11', RUNWAY_RECT.xMin + RUNWAY_NUMBER_OFFSET_M, Math.PI / 2);
-  runwayNumber('29', RUNWAY_RECT.xMax - RUNWAY_NUMBER_OFFSET_M, -Math.PI / 2);
-
-  // Taksiyolu sarı merkez çizgisi: C hattı + bağlantı merkezleri.
-  ctx.strokeStyle = '#d8b93a';
-  ctx.lineWidth = TAXIWAY_CENTER_LINE_PX;
-  ctx.beginPath();
-  const taxiCenterZ = (TAXIWAY_C_RECT.zMin + TAXIWAY_C_RECT.zMax) / 2;
-  ctx.moveTo(toPx(TAXIWAY_C_RECT.xMin), toPx(taxiCenterZ));
-  ctx.lineTo(toPx(TAXIWAY_C_RECT.xMax), toPx(taxiCenterZ));
-  for (const rect of TAXI_CONNECTORS) {
-    const centerX = (rect.xMin + rect.xMax) / 2;
-    ctx.moveTo(toPx(centerX), toPx(rect.zMin));
-    ctx.lineTo(toPx(centerX), toPx(rect.zMax));
-  }
-  ctx.stroke();
-
-  // Yollar: önce tüm kaldırımlar (asfalt altında kalmasın), sonra asfalt; merkez çizgisi en üstte.
-  for (const line of ROAD_LINES) strokePolyline(line, 'rgba(196, 193, 186, 0.9)', [], line.widthM + 8);
-  for (const line of ROAD_LINES) strokePolyline(line, '#43454B', []);
-  for (const line of ROAD_LINES) {
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.75)';
-    ctx.lineWidth = ROAD_CENTER_LINE_PX;
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    ctx.setLineDash([ROAD_CENTER_DASH_PX, ROAD_CENTER_GAP_PX]);
-    ctx.beginPath();
-    line.points.forEach(([x, z], i) => {
-      if (i === 0) ctx.moveTo(toPx(x), toPx(z));
-      else ctx.lineTo(toPx(x), toPx(z));
-    });
-    ctx.stroke();
-    ctx.setLineDash([]);
-  }
-
-  // Gren son adım: tek geçişte çarpanı 0,88..1,0 aralığında deterministik uygula.
-  const grainRng = mulberry32(CITY_TEXTURE_SEED + 1);
-  const image = ctx.getImageData(0, 0, size, size);
-  const data = image.data;
-  for (let i = 0; i < data.length; i += 4) {
-    const factor = CITY_GRAIN_MIN + grainRng() * (1 - CITY_GRAIN_MIN);
-    data[i] *= factor;
-    data[i + 1] *= factor;
-    data[i + 2] *= factor;
-  }
-  ctx.putImageData(image, 0, 0);
-
-  const texture = new THREE.CanvasTexture(canvas);
-  // flipY=false kritik: canvas üstü (kuzey, z=-4000) v=0'a denk gelir (UV eşlemesiyle birebir).
-  texture.flipY = false;
-  texture.wrapS = THREE.ClampToEdgeWrapping;
-  texture.wrapT = THREE.ClampToEdgeWrapping;
-  texture.anisotropy = maxAnisotropy;
-  texture.colorSpace = THREE.SRGBColorSpace;
-  return texture;
-}
-
-// Zemin detay karosu: tohumlu 3 oktav value-noise gren; arazi malzemesinde mesafeyle soldurulur.
 function buildDetailTileTexture(maxAnisotropy: number): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = DETAIL_TILE_SIZE;
@@ -737,201 +339,498 @@ function buildDetailTileTexture(maxAnisotropy: number): THREE.CanvasTexture {
   return texture;
 }
 
-// --- Arazi mesh'i ---
+// --- DEM tabanlı arazi chunk'ları (birim: z14 sat tile) + OSM bina chunk'ları ---
+const CHUNK_UPDATE_INTERVAL_S = 0.3;
+const CHUNK_MAX_BUILDS_PER_UPDATE = 3;
+const CHUNK_DISPOSE_DIST_M = 30000;
+const CHUNK_INITIAL_DIST_M = 6000;
+const FALLBACK_BOUNDS = { xMin: -32000, xMax: 35000, zMin: -28500, zMax: 29500 };
+const CHUNK_LEVELS: ReadonlyArray<{ maxDist: number; segments: number }> = [
+  { maxDist: 3500, segments: 128 },
+  { maxDist: 9000, segments: 48 },
+  { maxDist: 18000, segments: 24 },
+  { maxDist: 30000, segments: 12 },
+];
+const BUILDING_CELL_M = 2000;
+const BUILDING_LOAD_DIST_M = 14000;
+const BUILDING_DISPOSE_DIST_M = 16000;
+const BUILDING_MAX_INFLIGHT = 4;
+const ROOF_PALETTE: ReadonlyArray<string> = ['#8a4a38', '#965446', '#7a4a3a', '#4c4f55', '#6e7278', '#8f8c84', '#9a9186', '#5c6066'];
 
-function buildTerrainMesh(detailTex: THREE.Texture, terrainMap: THREE.Texture): THREE.Mesh {
-  const vertexCount = GRID_VERTICES * GRID_VERTICES;
-  const positions = new Float32Array(vertexCount * 3);
-  const colors = new Float32Array(vertexCount * 3);
-  const uvs = new Float32Array(vertexCount * 2);
+interface TerrainChunkRect {
+  xMin: number;
+  xMax: number;
+  zMin: number;
+  zMax: number;
+}
 
-  const grass = new THREE.Color(0x3a6b35);
-  const grassAlt = new THREE.Color(0x527f3d);
-  const moistDark = new THREE.Color(0x2d5a2e);
-  const moistLight = new THREE.Color(0x5f8f4a);
-  const teaLight = new THREE.Color(0x86b95e);
-  const teaDark = new THREE.Color(0x679c4b);
-  const sand = new THREE.Color(0xd9c49a);
-  const dryGrass = new THREE.Color(0xcbb87a);
-  const rock = new THREE.Color(0x74685c);
-  const snow = new THREE.Color(0xf4f7f8);
-  const cityGround = new THREE.Color(0xd6cfc0);
-  const runwayGrey = new THREE.Color(0x9a9a94);
-  const color = new THREE.Color();
+interface TerrainChunkEntry {
+  key: string;
+  rect: TerrainChunkRect;
+  cx: number;
+  cz: number;
+  tx: number | null;
+  ty: number | null;
+  segments: number;
+  mesh: THREE.Mesh | null;
+  material: THREE.MeshStandardMaterial | null;
+  tex: THREE.Texture | null;
+  texState: 'none' | 'loading' | 'loaded' | 'failed';
+}
 
-  for (let iz = 0; iz < GRID_VERTICES; iz++) {
-    for (let ix = 0; ix < GRID_VERTICES; ix++) {
-      const index = vertexIndex(ix, iz);
-      const x = -HALF_WORLD_M + ix * CELL_SIZE_M;
-      const z = -HALF_WORLD_M + iz * CELL_SIZE_M;
-      const h = HEIGHTFIELD[index];
-      positions[index * 3] = x;
-      positions[index * 3 + 1] = h;
-      positions[index * 3 + 2] = z;
+function levelForDistance(dist: number, scale = 1): number {
+  for (const level of CHUNK_LEVELS) {
+    if (dist < level.maxDist * scale) return level.segments;
+  }
+  return 0;
+}
 
-      const ixL = Math.max(0, ix - 1);
-      const ixR = Math.min(GRID_N, ix + 1);
-      const izT = Math.max(0, iz - 1);
-      const izB = Math.min(GRID_N, iz + 1);
-      const dhdx = (HEIGHTFIELD[vertexIndex(ixR, iz)] - HEIGHTFIELD[vertexIndex(ixL, iz)]) / ((ixR - ixL) * CELL_SIZE_M);
-      const dhdz = (HEIGHTFIELD[vertexIndex(ix, izB)] - HEIGHTFIELD[vertexIndex(ix, izT)]) / ((izB - izT) * CELL_SIZE_M);
-      const slopeDeg = (Math.atan(Math.hypot(dhdx, dhdz)) * 180) / Math.PI;
+// Histerezis: incelmeye yalnız eşiğin %15 içinden, kalınlaşmaya yalnız %15 dışından geçilir.
+function desiredLevel(dist: number, current: number): number {
+  const target = levelForDistance(dist);
+  if (target === current || current === 0) return target;
+  const scaled = levelForDistance(dist, target > current ? 0.85 : 1.15);
+  return scaled === target ? target : current;
+}
 
-      color.copy(grass);
-      // Köşe başına deterministik çimen varyasyonu + nem alanı yamaları (koyu/açık yeşil).
-      color.lerp(grassAlt, hashLattice(ix, iz, 99) * 0.55);
-      const moisture = valueNoise(x, z, 5, 30);
-      color.lerp(moistDark, smoothstep01((moisture - 0.55) / 0.45) * 0.55);
-      color.lerp(moistLight, smoothstep01((0.45 - moisture) / 0.45) * 0.45);
-      // Çay parselleri: alçak, yatık, kuzeye bakan (dhdz>0) yamaçta 220 m'lik iki yeşil mozaik.
-      if (h < TEA_HEIGHT_M && slopeDeg < 20 && dhdz > 0) {
-        const parcelX = Math.floor((x + HALF_WORLD_M) / TEA_PARCEL_M);
-        const parcelZ = Math.floor((z + HALF_WORLD_M) / TEA_PARCEL_M);
-        const teaColor = hashLattice(parcelX, parcelZ, 31) < 0.5 ? teaLight : teaDark;
-        const teaAmt =
-          smoothstep01((TEA_HEIGHT_M - h) / 60) *
-          smoothstep01((20 - slopeDeg) / 6) *
-          smoothstep01(dhdz / 0.1);
-        color.lerp(teaColor, teaAmt * 0.9);
+function tileRectFromLonLat(meta: WorldMeta, tx: number, ty: number): TerrainChunkRect {
+  const n = 2 ** 14;
+  const lonMin = (tx / n) * 360 - 180;
+  const lonMax = ((tx + 1) / n) * 360 - 180;
+  const latOf = (y: number): number => (Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / n))) * 180) / Math.PI;
+  const latMax = latOf(ty);
+  const latMin = latOf(ty + 1);
+  return {
+    xMin: Math.max(meta.xMin, (lonMin - meta.originLon) * meta.metersPerDegLon),
+    xMax: Math.min(meta.xMax, (lonMax - meta.originLon) * meta.metersPerDegLon),
+    zMin: Math.max(meta.zMin, (meta.originLat - latMax) * meta.metersPerDegLat),
+    zMax: Math.min(meta.zMax, (meta.originLat - latMin) * meta.metersPerDegLat),
+  };
+}
+
+function buildChunkEntries(meta: WorldMeta | null): TerrainChunkEntry[] {
+  const entries: TerrainChunkEntry[] = [];
+  if (meta?.sat && Number.isFinite(meta.sat.xMin) && Number.isFinite(meta.sat.yMin)) {
+    for (let tx = meta.sat.xMin; tx <= meta.sat.xMax; tx++) {
+      for (let ty = meta.sat.yMin; ty <= meta.sat.yMax; ty++) {
+        const rect = tileRectFromLonLat(meta, tx, ty);
+        if (!Number.isFinite(rect.xMin + rect.xMax + rect.zMin + rect.zMax)) continue;
+        if (rect.xMax <= rect.xMin || rect.zMax <= rect.zMin) continue;
+        entries.push({
+          key: `t${tx}_${ty}`,
+          rect,
+          cx: (rect.xMin + rect.xMax) / 2,
+          cz: (rect.zMin + rect.zMax) / 2,
+          tx,
+          ty,
+          segments: 0,
+          mesh: null,
+          material: null,
+          tex: null,
+          texState: 'none',
+        });
       }
-      color.lerp(rock, smoothstep01((h - ROCK_HEIGHT_M) / ROCK_HEIGHT_BAND_M) * 0.65);
-      color.lerp(rock, smoothstep01((slopeDeg - ROCK_SLOPE_DEG) / ROCK_SLOPE_BAND_DEG));
-      color.lerp(snow, smoothstep01((h - SNOW_LINE_M) / SNOW_BAND_M));
-      if (z < BEACH_Z_M && h < BEACH_MAX_M) color.lerp(sand, 0.9);
-      // Şehir zemini plajdan sonra uygulanır; plaza kuru çimi sonraki lerp ile korunur.
-      const inAirport = inRect(x, z, AIRPORT_RECT);
-      if (inAirport || (inCitySlab(x, z) && h < CITY_VERTEX_MAX_HEIGHT_M && slopeDeg < CITY_VERTEX_MAX_SLOPE_DEG && z > CITY_VERTEX_Z_MIN_M)) {
-        color.lerp(inAirport ? runwayGrey : cityGround, 0.85);
-      }
-      color.lerp(dryGrass, plainFactorAt(Math.hypot(x, z)) * 0.85);
-
-      colors[index * 3] = color.r;
-      colors[index * 3 + 1] = color.g;
-      colors[index * 3 + 2] = color.b;
-
-      // Tek doku tüm alanı kaplar; flipY=false ile kuzey (iz=0) canvas üstüne denk gelir.
-      uvs[index * 2] = ix / GRID_N;
-      uvs[index * 2 + 1] = iz / GRID_N;
+    }
+    return entries;
+  }
+  // Meta yok: uydu dokusuz analitik yedek ızgara (aynı chunk yolu, gri malzeme).
+  const tileM = 1850;
+  let row = 0;
+  for (let z0 = FALLBACK_BOUNDS.zMin; z0 < FALLBACK_BOUNDS.zMax; z0 += tileM, row++) {
+    let col = 0;
+    for (let x0 = FALLBACK_BOUNDS.xMin; x0 < FALLBACK_BOUNDS.xMax; x0 += tileM, col++) {
+      const rect: TerrainChunkRect = {
+        xMin: x0,
+        xMax: Math.min(x0 + tileM, FALLBACK_BOUNDS.xMax),
+        zMin: z0,
+        zMax: Math.min(z0 + tileM, FALLBACK_BOUNDS.zMax),
+      };
+      entries.push({
+        key: `s${col}_${row}`,
+        rect,
+        cx: (rect.xMin + rect.xMax) / 2,
+        cz: (rect.zMin + rect.zMax) / 2,
+        tx: null,
+        ty: null,
+        segments: 0,
+        mesh: null,
+        material: null,
+        tex: null,
+        texState: 'none',
+      });
     }
   }
+  return entries;
+}
 
-  const indices = new Uint32Array(GRID_N * GRID_N * 6);
-  let p = 0;
-  for (let iz = 0; iz < GRID_N; iz++) {
-    for (let ix = 0; ix < GRID_N; ix++) {
-      const [first, second] = cellTriangles(ix, iz);
-      indices[p++] = first[0];
-      indices[p++] = first[1];
-      indices[p++] = first[2];
-      indices[p++] = second[0];
-      indices[p++] = second[1];
-      indices[p++] = second[2];
+function buildChunkGeometry(entry: TerrainChunkEntry, segments: number): THREE.BufferGeometry {
+  const { xMin, xMax, zMin, zMax } = entry.rect;
+  const side = segments + 1;
+  const vertCount = side * side;
+  const perimeter: number[] = [];
+  for (let ix = 0; ix <= segments; ix++) perimeter.push(ix);
+  for (let iz = 1; iz <= segments; iz++) perimeter.push(iz * side + segments);
+  for (let ix = segments - 1; ix >= 0; ix--) perimeter.push(segments * side + ix);
+  for (let iz = segments - 1; iz >= 1; iz--) perimeter.push(iz * side);
+
+  const positions = new Float32Array((vertCount + perimeter.length) * 3);
+  const uvs = new Float32Array((vertCount + perimeter.length) * 2);
+  for (let iz = 0; iz <= segments; iz++) {
+    const z = zMin + ((zMax - zMin) * iz) / segments;
+    for (let ix = 0; ix <= segments; ix++) {
+      const x = xMin + ((xMax - xMin) * ix) / segments;
+      const i = iz * side + ix;
+      positions[i * 3] = x;
+      positions[i * 3 + 1] = heightAt(x, z);
+      positions[i * 3 + 2] = z;
+      uvs[i * 2] = ix / segments;
+      uvs[i * 2 + 1] = 1 - iz / segments; // kuzey kenarı v=1 (flipY ile tile üst kenarı)
     }
+  }
+  // Skirt: çevre köşeleri 60 m aşağı kopyalanır; komşu chunk kot farkında çatlak kapanır.
+  for (let k = 0; k < perimeter.length; k++) {
+    const src = perimeter[k];
+    const dst = vertCount + k;
+    positions[dst * 3] = positions[src * 3];
+    positions[dst * 3 + 1] = positions[src * 3 + 1] - 60;
+    positions[dst * 3 + 2] = positions[src * 3 + 2];
+    uvs[dst * 2] = uvs[src * 2];
+    uvs[dst * 2 + 1] = uvs[src * 2 + 1];
+  }
+
+  const indices = new Uint32Array(segments * segments * 6 + perimeter.length * 6);
+  let p = 0;
+  for (let iz = 0; iz < segments; iz++) {
+    for (let ix = 0; ix < segments; ix++) {
+      const i00 = iz * side + ix;
+      const i10 = i00 + 1;
+      const i01 = i00 + side;
+      const i11 = i01 + side;
+      indices[p++] = i00; indices[p++] = i01; indices[p++] = i10;
+      indices[p++] = i10; indices[p++] = i01; indices[p++] = i11;
+    }
+  }
+  for (let k = 0; k < perimeter.length; k++) {
+    const a = perimeter[k];
+    const b = perimeter[(k + 1) % perimeter.length];
+    const a2 = vertCount + k;
+    const b2 = vertCount + ((k + 1) % perimeter.length);
+    indices[p++] = a; indices[p++] = b; indices[p++] = a2;
+    indices[p++] = b; indices[p++] = b2; indices[p++] = a2;
   }
 
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   geometry.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
   geometry.setIndex(new THREE.BufferAttribute(indices, 1));
   geometry.computeVertexNormals();
+  return geometry;
+}
 
-  const material = new THREE.MeshStandardMaterial({ vertexColors: true, map: terrainMap, roughness: 1, metalness: 0 });
-  // Detay karosu yalnız yakın kamerada: vMapUv * 180 ≈ 44 m karo, 150-500 m'de solma.
+function createChunkMaterial(entry: TerrainChunkEntry, detailTex: THREE.Texture): THREE.MeshStandardMaterial {
+  const material = new THREE.MeshStandardMaterial({
+    color: entry.tex ? 0xffffff : 0x8a8d84,
+    ...(entry.tex ? { map: entry.tex } : {}),
+    roughness: 1,
+    metalness: 0,
+    side: THREE.DoubleSide, // skirt şeridi winding'i; performans bedeli bilinçli kabul
+  });
+  // Detay karosu dünya uzayında: UV, vMapUv yerine vWorldPos3.xz/44.
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uDetailMap = { value: detailTex };
+    shader.vertexShader = 'varying vec3 vWorldPos3;\n' + shader.vertexShader.replace(
+      '#include <worldpos_vertex>',
+      '#include <worldpos_vertex>\n\tvWorldPos3 = (modelMatrix * vec4(transformed, 1.0)).xyz;',
+    );
     shader.fragmentShader =
-      'uniform sampler2D uDetailMap;\n' +
+      'uniform sampler2D uDetailMap;\nvarying vec3 vWorldPos3;\n' +
       shader.fragmentShader.replace(
         '#include <map_fragment>',
         [
           '#include <map_fragment>',
-          '{ float dFade = 1.0 - smoothstep(150.0, 500.0, length(vViewPosition)); diffuseColor.rgb *= mix(vec3(1.0), texture2D(uDetailMap, vMapUv * 180.0).rgb, dFade); }',
+          '{ float dFade = 1.0 - smoothstep(150.0, 500.0, length(vViewPosition)); diffuseColor.rgb *= mix(vec3(1.0), texture2D(uDetailMap, vWorldPos3.xz / 44.0).rgb, dFade); }',
         ].join('\n'),
       );
   };
-  material.customProgramCacheKey = () => 'terrain-detail';
-  const mesh = new THREE.Mesh(geometry, material);
-  mesh.matrixAutoUpdate = false;
-  mesh.updateMatrix();
-  return mesh;
+  material.customProgramCacheKey = () => 'terrain-detail-world';
+  return material;
 }
 
-// --- Şehir binaları: 3 archetype gövde + 2 çatı + konteyner + AO quad (hepsi InstancedMesh) ---
-
-type BuildingArchetype = 'A1' | 'A2' | 'A3';
-
-interface BuildingZone {
-  minFloors: number;
-  maxFloors: number;
-  density: number;
-  pitchedShare: number;
-}
-
-interface BuildingCandidate {
-  archetype: BuildingArchetype;
-  w: number;
-  d: number;
+interface OsmBuilding {
+  p: number[];
   h: number;
-  pitched: boolean;
-  roofColor: THREE.Color;
-  roofH: number;
-  color: THREE.Color;
+  s: number;
 }
 
-interface BuildingPlacement {
-  archetype: BuildingArchetype;
-  x: number;
-  z: number;
-  groundY: number;
-  w: number;
-  d: number;
-  h: number;
-  rotY: number;
-  pitched: boolean;
-  roofColor: THREE.Color;
-  roofH: number;
-  color: THREE.Color;
-}
+function buildBuildingGeometries(buildings: ReadonlyArray<OsmBuilding>): { walls: THREE.BufferGeometry | null; roof: THREE.BufferGeometry | null } {
+  const wallPos: number[] = [];
+  const wallUv: number[] = [];
+  const roofPos: number[] = [];
+  const roofCol: number[] = [];
+  const roofColor = new THREE.Color();
 
-// Mahalle lejyonu (PLAN.md §6): sıra önemli, ilk uyan bölge kazanır.
-function zoneAt(x: number, z: number): BuildingZone {
-  if (Math.hypot(x - CITY_CORE_X_M, z - CITY_CORE_Z_M) < 700) return { minFloors: 4, maxFloors: 7, density: 0.95, pitchedShare: 0.25 };
-  if (x >= -700 && x <= 700 && z >= -300 && z <= 650) return { minFloors: 2, maxFloors: 4, density: 0.35, pitchedShare: 0.6 };
-  if (x >= 800 && x <= 1600 && z >= -2100 && z <= -1300) return { minFloors: 3, maxFloors: 5, density: 0.7, pitchedShare: 0.1 };
-  if (x < -1200 && z > -800) return { minFloors: 2, maxFloors: 6, density: 0.45, pitchedShare: 0.1 };
-  if (x >= 1600 && x <= 2600) return { minFloors: 4, maxFloors: 8, density: 0.65, pitchedShare: 0.15 };
-  if (x > 2600) {
-    return z < -1800
-      ? { minFloors: 6, maxFloors: 12, density: 0.55, pitchedShare: 0 }
-      : { minFloors: 3, maxFloors: 5, density: 0.3, pitchedShare: 0.3 };
+  for (const b of buildings) {
+    const n = Math.floor(b.p.length / 2);
+    if (n < 3 || !(b.h > 0)) continue;
+    const baseY: number[] = [];
+    let cenX = 0;
+    let cenZ = 0;
+    let cenTopY = 0;
+    for (let i = 0; i < n; i++) {
+      const x = b.p[i * 2];
+      const z = b.p[i * 2 + 1];
+      if (!Number.isFinite(x) || !Number.isFinite(z)) { baseY.push(0); continue; }
+      const y = heightAt(x, z) - 1.5; // köşe kendi kotundan gömülür (eğimli zeminde taban oturur)
+      baseY.push(y);
+      cenX += x;
+      cenZ += z;
+      cenTopY += y + b.h;
+    }
+    cenX /= n;
+    cenZ /= n;
+    cenTopY /= n;
+
+    let cumLen = 0;
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      const ax = b.p[i * 2];
+      const az = b.p[i * 2 + 1];
+      const bx = b.p[j * 2];
+      const bz = b.p[j * 2 + 1];
+      cumLen += Math.hypot(bx - ax, bz - az);
+      const u0 = (cumLen - Math.hypot(bx - ax, bz - az)) / 3;
+      const u1 = cumLen / 3;
+      const vTop = b.h / 3;
+      const aBot = baseY[i];
+      const bBot = baseY[j];
+      // Duvar quad'ı: A alt-i, B alt-sonraki, C üst-sonraki, D üst-i (2 üçgen, indeks yok)
+      wallPos.push(ax, aBot, az, bx, bBot, bz, bx, bBot + b.h, bz, ax, aBot, az, bx, bBot + b.h, bz, ax, aBot + b.h, az);
+      wallUv.push(u0, 0, u1, 0, u1, vTop, u0, 0, u1, vTop, u0, vTop);
+    }
+
+    const hash = (Math.imul(Math.floor(b.s * 1000) | 0, 2654435761) >>> 0) % ROOF_PALETTE.length;
+    roofColor.set(ROOF_PALETTE[hash]);
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      roofPos.push(cenX, cenTopY, cenZ, b.p[i * 2], baseY[i] + b.h, b.p[i * 2 + 1], b.p[j * 2], baseY[j] + b.h, b.p[j * 2 + 1]);
+      for (let k = 0; k < 3; k++) roofCol.push(roofColor.r, roofColor.g, roofColor.b);
+    }
   }
-  if (x < -1500) {
-    return x < -2400
-      ? { minFloors: 1, maxFloors: 3, density: 0.15, pitchedShare: 0.7 }
-      : { minFloors: 3, maxFloors: 6, density: 0.4, pitchedShare: 0.4 };
+
+  const makeGeo = (pos: number[], uv: number[] | null, col: number[] | null): THREE.BufferGeometry | null => {
+    if (pos.length === 0) return null;
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
+    if (uv) geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(uv), 2));
+    if (col) geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(col), 3));
+    geo.computeVertexNormals();
+    return geo;
+  };
+  return { walls: makeGeo(wallPos, wallUv, null), roof: makeGeo(roofPos, null, roofCol) };
+}
+
+interface TerrainStreamer {
+  update(cx: number, cz: number): void;
+  buildInitial(onProgress?: WorldProgressFn): Promise<void>;
+}
+
+function createTerrainStreamer(
+  scene: THREE.Scene,
+  detailTex: THREE.Texture,
+  maxAnisotropy: number,
+  meta: WorldMeta | null,
+): TerrainStreamer {
+  const entries = buildChunkEntries(meta);
+  const textureLoader = new THREE.TextureLoader();
+  const facadeTex = buildFacadeTexture('#e8e2da', 20261219);
+  const wallMaterial = new THREE.MeshStandardMaterial({ map: facadeTex, roughness: 1, metalness: 0, side: THREE.DoubleSide });
+  const roofMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0, side: THREE.DoubleSide });
+
+  const ensureTexture = (entry: TerrainChunkEntry): void => {
+    if (entry.tx === null || entry.ty === null || entry.texState !== 'none') return;
+    entry.texState = 'loading';
+    const tx = entry.tx;
+    const ty = entry.ty;
+    textureLoader.load(
+      dataUrl(`sat/14/${tx}/${ty}.jpg`),
+      (tex) => {
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.anisotropy = Math.min(8, maxAnisotropy);
+        entry.tex = tex;
+        entry.texState = 'loaded';
+        if (entry.material) {
+          entry.material.map = tex;
+          entry.material.color.setHex(0xffffff);
+          entry.material.needsUpdate = true;
+        }
+      },
+      undefined,
+      () => {
+        entry.texState = 'failed';
+        console.warn(`[world] uydu tile yüklenemedi: sat/14/${tx}/${ty}.jpg`);
+      },
+    );
+  };
+
+  const buildChunk = (entry: TerrainChunkEntry, segments: number): void => {
+    const geometry = buildChunkGeometry(entry, segments);
+    if (!entry.material) {
+      entry.material = createChunkMaterial(entry, detailTex);
+      ensureTexture(entry);
+    }
+    if (entry.mesh) {
+      entry.mesh.geometry.dispose();
+      entry.mesh.geometry = geometry;
+    } else {
+      const mesh = new THREE.Mesh(geometry, entry.material);
+      mesh.matrixAutoUpdate = false;
+      mesh.updateMatrix();
+      entry.mesh = mesh;
+      scene.add(mesh);
+    }
+    entry.segments = segments;
+  };
+
+  const disposeChunk = (entry: TerrainChunkEntry): void => {
+    if (entry.mesh) {
+      scene.remove(entry.mesh);
+      entry.mesh.geometry.dispose();
+      entry.mesh = null;
+    }
+    if (entry.material) {
+      entry.material.dispose();
+      entry.material = null;
+    }
+    entry.segments = 0; // tex cache entry'de kalır, yeniden kurulumda yeniden kullanılır
+  };
+
+  // --- OSM bina hücreleri ---
+  interface BuildingCellState {
+    state: 'loading' | 'loaded' | 'failed';
+    group: THREE.Group | null;
   }
-  if (z < -2000) return { minFloors: 5, maxFloors: 9, density: 0.6, pitchedShare: 0.1 };
-  return { minFloors: 2, maxFloors: 5, density: 0.35, pitchedShare: 0.5 };
+  const buildingCells = new Map<string, BuildingCellState>();
+  const buildingData = new Map<string, ReadonlyArray<OsmBuilding>>();
+  const buildingQueue: Array<{ key: string; cx: number; cz: number }> = [];
+  let buildingInFlight = 0;
+
+  const attachBuildingCell = (key: string, cell: BuildingCellState): void => {
+    const data = buildingData.get(key);
+    if (!data || cell.group) return;
+    const { walls, roof } = buildBuildingGeometries(data);
+    if (!walls && !roof) return;
+    const group = new THREE.Group();
+    if (walls) group.add(new THREE.Mesh(walls, wallMaterial));
+    if (roof) group.add(new THREE.Mesh(roof, roofMaterial));
+    group.matrixAutoUpdate = false;
+    group.updateMatrix();
+    cell.group = group;
+    scene.add(group);
+  };
+
+  const detachBuildingCell = (cell: BuildingCellState): void => {
+    if (!cell.group) return;
+    scene.remove(cell.group);
+    for (const mesh of cell.group.children) {
+      if (mesh instanceof THREE.Mesh) mesh.geometry.dispose();
+    }
+    cell.group = null; // data cache'de; geri dönüşte yeniden kurulur
+  };
+
+  const cellCenter = (cx: number, cz: number): { x: number; z: number } => ({
+    x: cx * BUILDING_CELL_M + BUILDING_CELL_M / 2,
+    z: cz * BUILDING_CELL_M + BUILDING_CELL_M / 2,
+  });
+
+  const updateBuildings = (px: number, pz: number): void => {
+    const minCx = Math.floor((px - BUILDING_LOAD_DIST_M) / BUILDING_CELL_M);
+    const maxCx = Math.floor((px + BUILDING_LOAD_DIST_M) / BUILDING_CELL_M);
+    const minCz = Math.floor((pz - BUILDING_LOAD_DIST_M) / BUILDING_CELL_M);
+    const maxCz = Math.floor((pz + BUILDING_LOAD_DIST_M) / BUILDING_CELL_M);
+    for (let cx = minCx; cx <= maxCx; cx++) {
+      for (let cz = minCz; cz <= maxCz; cz++) {
+        const center = cellCenter(cx, cz);
+        if (Math.hypot(center.x - px, center.z - pz) >= BUILDING_LOAD_DIST_M) continue;
+        const key = `${cx},${cz}`;
+        const cell = buildingCells.get(key);
+        if (cell?.state === 'failed' || cell?.state === 'loading') continue;
+        if (cell?.state === 'loaded') {
+          if (!cell.group) attachBuildingCell(key, cell);
+          continue;
+        }
+        buildingQueue.push({ key, cx, cz });
+        buildingCells.set(key, { state: 'loading', group: null });
+      }
+    }
+    for (const [key, cell] of buildingCells) {
+      if (!cell.group) continue;
+      const [cx, cz] = key.split(',').map(Number);
+      const center = cellCenter(cx, cz);
+      if (Math.hypot(center.x - px, center.z - pz) > BUILDING_DISPOSE_DIST_M) detachBuildingCell(cell);
+    }
+    while (buildingInFlight < BUILDING_MAX_INFLIGHT && buildingQueue.length > 0) {
+      const job = buildingQueue.shift()!;
+      buildingInFlight++;
+      const settle = (): void => {
+        buildingInFlight--;
+      };
+      fetch(dataUrl(`data/buildings/b_${job.cx}_${job.cz}.json`))
+        .then((res) => {
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          return res.json() as Promise<ReadonlyArray<OsmBuilding>>;
+        })
+        .then((data) => {
+          settle();
+          buildingData.set(job.key, Array.isArray(data) ? data : []);
+          const cell = buildingCells.get(job.key);
+          if (!cell) return;
+          cell.state = 'loaded';
+          const center = cellCenter(job.cx, job.cz);
+          if (Math.hypot(center.x - px, center.z - pz) <= BUILDING_DISPOSE_DIST_M) attachBuildingCell(job.key, cell);
+        })
+        .catch(() => {
+          settle();
+          const cell = buildingCells.get(job.key);
+          if (cell) cell.state = 'failed'; // hata: hücre boş kalır, tekrar denenmez
+        });
+    }
+  };
+
+  return {
+    update(cx: number, cz: number): void {
+      const jobs: Array<{ entry: TerrainChunkEntry; segments: number; dist: number }> = [];
+      for (const entry of entries) {
+        const dist = Math.hypot(entry.cx - cx, entry.cz - cz);
+        if (dist > CHUNK_DISPOSE_DIST_M) {
+          if (entry.mesh || entry.material) disposeChunk(entry);
+          continue;
+        }
+        const desired = desiredLevel(dist, entry.segments);
+        if (!entry.mesh || desired !== entry.segments) jobs.push({ entry, segments: desired, dist });
+      }
+      jobs.sort((a, b) => a.dist - b.dist);
+      for (const job of jobs.slice(0, CHUNK_MAX_BUILDS_PER_UPDATE)) buildChunk(job.entry, job.segments);
+      updateBuildings(cx, cz);
+    },
+    async buildInitial(onProgress?: WorldProgressFn): Promise<void> {
+      const targets = entries
+        .map((entry) => ({ entry, dist: Math.hypot(entry.cx, entry.cz) }))
+        .filter((t) => t.dist < CHUNK_INITIAL_DIST_M)
+        .sort((a, b) => a.dist - b.dist);
+      const total = Math.max(1, targets.length);
+      let done = 0;
+      for (const target of targets) {
+        buildChunk(target.entry, levelForDistance(target.dist) || 12);
+        done++;
+        if (done % 3 === 0 || done === total) {
+          onProgress?.(80 + Math.round((done / total) * 20), 'Arazi parçaları hazırlanıyor');
+          await new Promise<void>((resolve) => setTimeout(resolve, 0));
+        }
+      }
+    },
+  };
 }
 
-// Kat → archetype (A1 ≤3, A2 ≤6, A3 üstü); footprint nominale göre ±~%25 içinde tutulur (cephe gerilmesi sınırı).
-function pickBuilding(zone: BuildingZone, rng: () => number): BuildingCandidate {
-  const floors = zone.minFloors + Math.floor(rng() * (zone.maxFloors - zone.minFloors + 1));
-  const archetype: BuildingArchetype = floors <= 3 ? 'A1' : floors <= 6 ? 'A2' : 'A3';
-  const nominal = BUILDING_NOMINALS[archetype];
-  const w = nominal.w * (0.82 + rng() * 0.43);
-  const d = nominal.d * (0.82 + rng() * 0.43);
-  const h = floors * 3 + rng() * 1.5;
-  const pitched = archetype !== 'A3' && rng() < zone.pitchedShare;
-  const roofPalette = pitched ? BUILDING_ROOF_PITCHED_COLORS : BUILDING_ROOF_FLAT_COLORS;
-  const roofColor = new THREE.Color(roofPalette[Math.floor(rng() * roofPalette.length)]);
-  const roofH = pitched ? (archetype === 'A1' ? 2 + rng() * 1.5 : 2.5 + rng() * 1.5) : 0;
-  const color = new THREE.Color().setHSL(0.06 + rng() * 0.06, 0.06 + rng() * 0.22, 0.74 + rng() * 0.18);
-  return { archetype, w, d, h, pitched, roofColor, roofH, color };
-}
-
-// Cephe karosu: 1 aks × 1 kat (koyu pencere + çerçeve + slab gölgeleri + balkon korkuluğu + grime).
 function buildFacadeTexture(baseHex: string, seed: number): THREE.CanvasTexture {
   const size = 256;
   const canvas = document.createElement('canvas');
@@ -973,439 +872,6 @@ function buildFacadeTexture(baseHex: string, seed: number): THREE.CanvasTexture 
   texture.anisotropy = 4;
   return texture;
 }
-
-// Gövde kutusu: taban y=0'da, UV tüm yüzlerde aks/kat sayısıyla çarpılır (pencere gerilmesini archetype belirler).
-function facadeBox(w: number, h: number, d: number, repeatX: number, repeatY: number): THREE.BoxGeometry {
-  const geometry = new THREE.BoxGeometry(w, h, d);
-  geometry.translate(0, h / 2, 0);
-  const uv = geometry.getAttribute('uv');
-  for (let i = 0; i < uv.count; i++) {
-    uv.setXY(i, uv.getX(i) * repeatX, uv.getY(i) * repeatY);
-  }
-  return geometry;
-}
-
-// İki indeksli kutuyu tek BufferGeometry'de birleştir (position/normal/uv concat, index ofsetli).
-function mergeTwoBoxes(a: THREE.BufferGeometry, b: THREE.BufferGeometry): THREE.BufferGeometry {
-  const concat = (name: string): THREE.BufferAttribute => {
-    const attrA = a.getAttribute(name);
-    const attrB = b.getAttribute(name);
-    const merged = new Float32Array((attrA.count + attrB.count) * attrA.itemSize);
-    merged.set(attrA.array as Float32Array, 0);
-    merged.set(attrB.array as Float32Array, attrA.count * attrA.itemSize);
-    return new THREE.BufferAttribute(merged, attrA.itemSize);
-  };
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', concat('position'));
-  geometry.setAttribute('normal', concat('normal'));
-  geometry.setAttribute('uv', concat('uv'));
-  const indexA = a.getIndex();
-  const indexB = b.getIndex();
-  const countA = indexA ? indexA.count : 0;
-  const countB = indexB ? indexB.count : 0;
-  const indices = new Uint32Array(countA + countB);
-  const vertexOffset = a.getAttribute('position').count;
-  if (indexA) indices.set(indexA.array as Uint16Array, 0);
-  if (indexB) {
-    for (let i = 0; i < indexB.count; i++) indices[countA + i] = indexB.getX(i) + vertexOffset;
-  }
-  geometry.setIndex(new THREE.BufferAttribute(indices, 1));
-  return geometry;
-}
-
-// Bina AO quad'ları: radyal leke, gölge yönüne kayık ve eğim gradyanına hizalı; eğim ≥8° atlanır.
-function buildBuildingAO(scene: THREE.Scene, bodies: BuildingPlacement[]): void {
-  const canvas = document.createElement('canvas');
-  canvas.width = 128;
-  canvas.height = 128;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) throw new Error('AO dokusu için 2D canvas bağlamı gerekli.');
-  const gradient = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
-  gradient.addColorStop(0, 'rgba(0, 0, 0, 0.5)');
-  gradient.addColorStop(1, 'rgba(0, 0, 0, 0)');
-  ctx.fillStyle = gradient;
-  ctx.fillRect(0, 0, 128, 128);
-  const texture = new THREE.CanvasTexture(canvas);
-  const eligible = bodies.filter((p) => {
-    const { dhdx, dhdz } = gradientAt(p.x, p.z);
-    return (Math.atan(Math.hypot(dhdx, dhdz)) * 180) / Math.PI < 8;
-  });
-  if (eligible.length === 0) return;
-  const geometry = new THREE.PlaneGeometry(1, 1);
-  geometry.rotateX(-Math.PI / 2);
-  const material = new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false });
-  const mesh = new THREE.InstancedMesh(geometry, material, eligible.length);
-  mesh.renderOrder = 1;
-  mesh.frustumCulled = false;
-  const matrix = new THREE.Matrix4();
-  const position = new THREE.Vector3();
-  const scaleVec = new THREE.Vector3();
-  const up = new THREE.Vector3(0, 1, 0);
-  const yAxis = new THREE.Vector3(0, 1, 0);
-  for (let i = 0; i < eligible.length; i++) {
-    const p = eligible[i];
-    // Gölge yönü güneşin XZ tersi: SUN_DIRECTION (-1600, +1200) → (0.8, -0.6).
-    const shadowShiftM = p.h * 0.2;
-    const qx = p.x + 0.8 * shadowShiftM;
-    const qz = p.z - 0.6 * shadowShiftM;
-    const { dhdx, dhdz } = gradientAt(qx, qz);
-    const qTilt = new THREE.Quaternion().setFromUnitVectors(
-      up,
-      new THREE.Vector3(-dhdx, 1, -dhdz).normalize(),
-    );
-    const qY = new THREE.Quaternion().setFromAxisAngle(yAxis, p.rotY);
-    const quaternion = qTilt.multiply(qY);
-    matrix.compose(
-      position.set(qx, heightAt(qx, qz) + 0.3, qz),
-      quaternion,
-      scaleVec.set(p.w * 1.45, 1, p.d * 1.45),
-    );
-    mesh.setMatrixAt(i, matrix);
-  }
-  mesh.instanceMatrix.needsUpdate = true;
-  scene.add(mesh);
-}
-
-function buildBuildings(scene: THREE.Scene): void {
-  const bodies: Record<BuildingArchetype, BuildingPlacement[]> = { A1: [], A2: [], A3: [] };
-  const hash = new Map<string, Array<{ x: number; z: number; r: number }>>();
-  const rng = mulberry32(BUILDING_SEED);
-  const totalBodies = (): number => bodies.A1.length + bodies.A2.length + bodies.A3.length;
-  const cellKey = (cx: number, cz: number): string => `${cx},${cz}`;
-  // Çakışma kapısı: 3×3 hücrede merkez uzaklığı r1+r2+2 altında ise reddet.
-  const collides = (x: number, z: number, r: number): boolean => {
-    const cx = Math.floor(x / BUILDING_HASH_CELL_M);
-    const cz = Math.floor(z / BUILDING_HASH_CELL_M);
-    for (let ix = cx - 1; ix <= cx + 1; ix++) {
-      for (let iz = cz - 1; iz <= cz + 1; iz++) {
-        const cell = hash.get(cellKey(ix, iz));
-        if (!cell) continue;
-        for (const entry of cell) {
-          if (Math.hypot(x - entry.x, z - entry.z) < r + entry.r + 2) return true;
-        }
-      }
-    }
-    return false;
-  };
-  const tryAddCandidate = (cand: BuildingCandidate, x: number, z: number, rotY: number): boolean => {
-    if (totalBodies() >= BUILDING_CAP) return false;
-    if (z < coastZAt(x)) return false;
-    const groundY = heightAt(x, z);
-    if (groundY < BUILDING_MIN_GROUND_M || groundY >= BUILDING_MAX_HEIGHT_M || cand.h < 3) return false;
-    const { dhdx, dhdz } = gradientAt(x, z);
-    if ((Math.atan(Math.hypot(dhdx, dhdz)) * 180) / Math.PI >= BUILDING_MAX_SLOPE_DEG) return false;
-    if (Math.hypot(x - PLAZA_POS.x, z - PLAZA_POS.z) <= PLAZA_CLEAR_RADIUS_M) return false;
-    if (Math.hypot(x - AYASOFYA_POS.x, z - AYASOFYA_POS.z) <= AYASOFYA_CLEAR_RADIUS_M) return false;
-    if (Math.hypot(x - STADIUM_POS.x, z - STADIUM_POS.z) <= STADIUM_CLEAR_RADIUS_M) return false;
-    if (Math.hypot(x - KOSK_POS.x, z - KOSK_POS.z) <= KOSK_CLEAR_RADIUS_M) return false;
-    if (inRect(x, z, AIRPORT_RECT, 60)) return false;
-    if (inRect(x, z, PORT_RECT)) return false;
-    if (inRect(x, z, GANITA_RECT)) return false;
-    for (const line of VALLEY_LINES) {
-      for (let i = 0; i < line.points.length - 1; i++) {
-        const [ax, az] = line.points[i];
-        const [bx, bz] = line.points[i + 1];
-        if (distanceToSegment(x, z, ax, az, bx, bz) < BUILDING_VALLEY_CLEAR_M) return false;
-      }
-    }
-    const r = Math.max(cand.w, cand.d) * 0.48;
-    if (collides(x, z, r)) return false;
-    bodies[cand.archetype].push({
-      archetype: cand.archetype,
-      x,
-      z,
-      groundY,
-      w: cand.w,
-      d: cand.d,
-      h: cand.h,
-      rotY,
-      pitched: cand.pitched,
-      roofColor: cand.roofColor,
-      roofH: cand.roofH,
-      color: cand.color,
-    });
-    const cx = Math.floor(x / BUILDING_HASH_CELL_M);
-    const cz = Math.floor(z / BUILDING_HASH_CELL_M);
-    const key = cellKey(cx, cz);
-    const cell = hash.get(key);
-    if (cell) cell.push({ x, z, r });
-    else hash.set(key, [{ x, z, r }]);
-    return true;
-  };
-
-  // Streetfront önce: her yol segmenti parsel cephesi boyunda örneklenir, bina cepheyle yola bakar.
-  for (const line of ROAD_LINES) {
-    for (let i = 0; i < line.points.length - 1 && totalBodies() < BUILDING_CAP; i++) {
-      const [ax, az] = line.points[i];
-      const [bx, bz] = line.points[i + 1];
-      const segmentLengthM = Math.hypot(bx - ax, bz - az);
-      if (segmentLengthM === 0) continue;
-      const dirX = (bx - ax) / segmentLengthM;
-      const dirZ = (bz - az) / segmentLengthM;
-      const normalX = -dirZ;
-      const normalZ = dirX;
-      let s = 6;
-      while (s <= segmentLengthM && totalBodies() < BUILDING_CAP) {
-        const px = ax + dirX * s;
-        const pz = az + dirZ * s;
-        const zone = zoneAt(px, pz);
-        // Adım bina genişliği + boşluk: sabit adım geniş binaları çakışma kapısına takar.
-        const cand = pickBuilding(zone, rng);
-        const side = rng() < 0.5 ? -1 : 1;
-        if (rng() < Math.min(1, zone.density * 2.2)) {
-          const nrX = normalX * side;
-          const nrZ = normalZ * side;
-          const offsetM = line.widthM / 2 + 2 + rng() * 4 + cand.d / 2;
-          tryAddCandidate(cand, px + nrX * offsetM, pz + nrZ * offsetM, Math.atan2(nrX, nrZ));
-        }
-        s += cand.w + 1 + rng() * 5;
-      }
-    }
-  }
-
-  // Dolgu sonra: mevcut lot ızgarası; yol koridoru dışında ve bölge olasılığıyla (ada içi ikinci sıra).
-  for (let gz = LOT_Z_MIN_M; gz <= LOT_Z_MAX_M && totalBodies() < BUILDING_CAP; gz += LOT_STEP_M) {
-    for (let gx = LOT_X_MIN_M; gx <= LOT_X_MAX_M && totalBodies() < BUILDING_CAP; gx += LOT_STEP_M) {
-      const x = gx + (rng() * 2 - 1) * LOT_JITTER_M;
-      const z = gz + (rng() * 2 - 1) * LOT_JITTER_M;
-      const zone = zoneAt(x, z);
-      const distCoreM = Math.hypot(x - CITY_CORE_X_M, z - CITY_CORE_Z_M);
-      const acceptP = clamp01(zone.density * clamp01(1.05 - distCoreM / 3600));
-      if (rng() >= acceptP) continue;
-      let minRoadDistM = Infinity;
-      let nearestLine: RoadLine | null = null;
-      for (const line of ROAD_LINES) {
-        for (let i = 0; i < line.points.length - 1; i++) {
-          const [ax, az] = line.points[i];
-          const [bx, bz] = line.points[i + 1];
-          const distM = distanceToSegment(x, z, ax, az, bx, bz);
-          if (distM < minRoadDistM) {
-            minRoadDistM = distM;
-            nearestLine = line;
-          }
-        }
-      }
-      if (!nearestLine || minRoadDistM < nearestLine.widthM / 2 + 8) continue;
-      const rotY = (rng() < 0.5 ? 0 : Math.PI / 2) + (rng() - 0.5) * 0.06;
-      const cand = pickBuilding(zone, rng);
-      tryAddCandidate(cand, x, z, rotY);
-    }
-  }
-
-  // Gövde mesh'leri: archetype başına ayrı InstancedMesh; karo eşlemesi A1→açık, A2→bej, A3→gri.
-  const a3Lower = facadeBox(24, 21, 24, 8, 7);
-  const a3Upper = facadeBox(19, 9, 19, 6, 3);
-  a3Upper.translate(0, 21, 0);
-  const bodyGeometries: Record<BuildingArchetype, THREE.BufferGeometry> = {
-    A1: facadeBox(12, 6, 12, 4, 2),
-    A2: facadeBox(18, 15, 18, 6, 5),
-    A3: mergeTwoBoxes(a3Lower, a3Upper),
-  };
-  const facadeTextures = BUILDING_FACADE_BASES.map((base, i) => buildFacadeTexture(base, BUILDING_SEED + 101 + i * 17));
-  const archetypeKeys: ReadonlyArray<BuildingArchetype> = ['A1', 'A2', 'A3'];
-  const matrix = new THREE.Matrix4();
-  const quaternion = new THREE.Quaternion();
-  const euler = new THREE.Euler();
-  const position = new THREE.Vector3();
-  const scaleVec = new THREE.Vector3();
-  for (let index = 0; index < archetypeKeys.length; index++) {
-    const key = archetypeKeys[index];
-    const list = bodies[key];
-    if (list.length === 0) continue;
-    const nominal = BUILDING_NOMINALS[key];
-    const material = new THREE.MeshStandardMaterial({ map: facadeTextures[index], roughness: 0.9, metalness: 0 });
-    const mesh = new THREE.InstancedMesh(bodyGeometries[key], material, list.length);
-    mesh.frustumCulled = false;
-    for (let i = 0; i < list.length; i++) {
-      const p = list[i];
-      quaternion.setFromEuler(euler.set(0, p.rotY, 0));
-      matrix.compose(
-        position.set(p.x, p.groundY - BUILDING_EMBED_M, p.z),
-        quaternion,
-        scaleVec.set(p.w / nominal.w, p.h / nominal.h, p.d / nominal.d),
-      );
-      mesh.setMatrixAt(i, matrix);
-      mesh.setColorAt(i, p.color);
-    }
-    mesh.instanceMatrix.needsUpdate = true;
-    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-    scene.add(mesh);
-  }
-
-  // Çatılar: beşik prizma (18 köşe, indeks yok → düz yüz normali) ve düz quad; gövde üstüne oturur.
-  const allBodies: BuildingPlacement[] = [...bodies.A1, ...bodies.A2, ...bodies.A3];
-  const pitchedGeometry = new THREE.BufferGeometry();
-  pitchedGeometry.setAttribute(
-    'position',
-    new THREE.BufferAttribute(
-      new Float32Array([
-        -0.5, 0, -0.5, -0.5, 0, 0.5, 0, 1, 0.5,
-        -0.5, 0, -0.5, 0, 1, 0.5, 0, 1, -0.5,
-        0.5, 0, -0.5, 0, 1, -0.5, 0, 1, 0.5,
-        0.5, 0, -0.5, 0, 1, 0.5, 0.5, 0, 0.5,
-        -0.5, 0, -0.5, 0, 1, -0.5, 0.5, 0, -0.5,
-        -0.5, 0, 0.5, 0.5, 0, 0.5, 0, 1, 0.5,
-      ]),
-      3,
-    ),
-  );
-  pitchedGeometry.computeVertexNormals();
-  const flatGeometry = new THREE.PlaneGeometry(1, 1);
-  flatGeometry.rotateX(-Math.PI / 2);
-  const roofMaterial = new THREE.MeshStandardMaterial({ roughness: 0.95, metalness: 0 });
-  const addRoofMesh = (list: BuildingPlacement[], geometry: THREE.BufferGeometry, isPitched: boolean): void => {
-    if (list.length === 0) return;
-    const mesh = new THREE.InstancedMesh(geometry, roofMaterial, list.length);
-    mesh.frustumCulled = false;
-    for (let i = 0; i < list.length; i++) {
-      const p = list[i];
-      quaternion.setFromEuler(euler.set(0, p.rotY, 0));
-      // Gövde üstü groundY + h − gömme payı; çatı oraya oturur/0,12 m üstüne biner.
-      const roofY = p.groundY + p.h - BUILDING_EMBED_M + (isPitched ? -0.05 : 0.12);
-      matrix.compose(
-        position.set(p.x, roofY, p.z),
-        quaternion,
-        scaleVec.set(isPitched ? p.w + 0.6 : p.w + 0.4, isPitched ? p.roofH : 1, isPitched ? p.d + 0.6 : p.d + 0.4),
-      );
-      mesh.setMatrixAt(i, matrix);
-      mesh.setColorAt(i, p.roofColor);
-    }
-    mesh.instanceMatrix.needsUpdate = true;
-    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-    scene.add(mesh);
-  };
-  addRoofMesh(allBodies.filter((p) => p.pitched), pitchedGeometry, true);
-  addRoofMesh(allBodies.filter((p) => !p.pitched), flatGeometry, false);
-
-  // Liman konteynerleri en son: rıhtım ızgarasında doygun renkli 12×3×6 kutular (daraltılmış liman rect'i).
-  const containerColors = [0x2456a6, 0xb03a2e, 0x2e7d4f, 0xd97b29].map((hex) => new THREE.Color(hex));
-  interface ContainerPlacement {
-    x: number;
-    z: number;
-    baseY: number;
-    rotY: number;
-    color: THREE.Color;
-  }
-  const containers: ContainerPlacement[] = [];
-  for (let cz = PORT_RECT.zMin + CONTAINER_MARGIN_M; cz <= PORT_RECT.zMax - CONTAINER_MARGIN_M; cz += CONTAINER_STEP_Z_M) {
-    for (let cx = PORT_RECT.xMin + CONTAINER_MARGIN_M; cx <= PORT_RECT.xMax - CONTAINER_MARGIN_M; cx += CONTAINER_STEP_X_M) {
-      containers.push({
-        x: cx,
-        z: cz,
-        baseY: heightAt(cx, cz) - 0.4,
-        rotY: rng() < 0.2 ? Math.PI / 2 : 0,
-        color: containerColors[Math.floor(rng() * containerColors.length)],
-      });
-    }
-  }
-  if (containers.length > 0) {
-    const containerGeometry = new THREE.BoxGeometry(1, 1, 1);
-    containerGeometry.translate(0, 0.5, 0);
-    // Çatı tonu geometri renginde: BoxGeometry üst yüz (+Y) köşeleri 8-11; instance rengiyle çarpılır.
-    const boxColors = new Float32Array(containerGeometry.getAttribute('position').count * 3).fill(1);
-    for (let i = 8; i < 12; i++) {
-      boxColors[i * 3] = 0.62;
-      boxColors[i * 3 + 1] = 0.57;
-      boxColors[i * 3 + 2] = 0.52;
-    }
-    containerGeometry.setAttribute('color', new THREE.BufferAttribute(boxColors, 3));
-    const containerMaterial = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.9, metalness: 0 });
-    const containerMesh = new THREE.InstancedMesh(containerGeometry, containerMaterial, containers.length);
-    containerMesh.frustumCulled = false;
-    for (let i = 0; i < containers.length; i++) {
-      const p = containers[i];
-      quaternion.setFromEuler(euler.set(0, p.rotY, 0));
-      matrix.compose(position.set(p.x, p.baseY, p.z), quaternion, scaleVec.set(12, 3.4, 6));
-      containerMesh.setMatrixAt(i, matrix);
-      containerMesh.setColorAt(i, p.color);
-    }
-    containerMesh.instanceMatrix.needsUpdate = true;
-    if (containerMesh.instanceColor) containerMesh.instanceColor.needsUpdate = true;
-    scene.add(containerMesh);
-  }
-
-  buildBuildingAO(scene, allBodies);
-}
-
-
-// --- Landmarklar (az sayıda mesh; hepsi heightAt'e oturtulur) ---
-
-function buildCityLandmarks(scene: THREE.Scene): void {
-  const embedM = 0.5;
-  const mat = (hex: number): THREE.MeshStandardMaterial =>
-    new THREE.MeshStandardMaterial({ color: hex, roughness: 0.9, metalness: 0 });
-  const addMesh = (
-    parent: THREE.Group,
-    geometry: THREE.BufferGeometry,
-    material: THREE.Material,
-    x: number,
-    y: number,
-    z: number,
-  ): THREE.Mesh => {
-    const mesh = new THREE.Mesh(geometry, material);
-    mesh.position.set(x, y, z);
-    parent.add(mesh);
-    return mesh;
-  };
-  const addBox = (
-    parent: THREE.Group,
-    w: number,
-    h: number,
-    d: number,
-    x: number,
-    y: number,
-    z: number,
-    material: THREE.Material,
-  ): THREE.Mesh => addMesh(parent, new THREE.BoxGeometry(w, h, d), material, x, y, z);
-  const groupAt = (pos: { x: number; z: number }): THREE.Group => {
-    const group = new THREE.Group();
-    group.position.set(pos.x, heightAt(pos.x, pos.z) - embedM, pos.z);
-    scene.add(group);
-    return group;
-  };
-
-  // Ayasofya: taş gövde + yarım küre kubbe + köşede ince minare.
-  const ayasofya = groupAt(AYASOFYA_POS);
-  const stone = mat(0x9a8a74);
-  addBox(ayasofya, 34, 11, 44, 0, 5.5, 0, stone);
-  addMesh(ayasofya, new THREE.SphereGeometry(13, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), mat(0x8f8578), 0, 11, 0);
-  addMesh(ayasofya, new THREE.CylinderGeometry(0.8, 0.8, 26, 8), mat(0xb0a08a), 16, 13, -21);
-
-  // Atatürk Köşkü: beyaz gövde + koyu ince çatı + önde teras slabı.
-  const kosk = groupAt(KOSK_POS);
-  addBox(kosk, 22, 9, 14, 0, 4.5, 0, mat(0xf2ede2));
-  addBox(kosk, 24, 2, 16, 0, 10, 0, mat(0x4a4238));
-  addBox(kosk, 20, 1, 8, 0, 0.5, -11, mat(0xcfd2d0));
-
-  // Stadyum: eliptik silindir gövde, üst kenarda koyu halka, üstte yeşil saha.
-  const stadium = groupAt(STADIUM_POS);
-  const stands = addMesh(stadium, new THREE.CylinderGeometry(95, 95, 16, 36), mat(0xb9bcbe), 0, 8, 0);
-  stands.scale.set(1, 1, 0.72);
-  const ringGeometry = new THREE.TorusGeometry(95, 1.6, 6, 36);
-  ringGeometry.rotateX(Math.PI / 2);
-  const ring = addMesh(stadium, ringGeometry, mat(0x5a5e60), 0, 16, 0);
-  ring.scale.set(1, 1, 0.72);
-  addBox(stadium, 90, 1, 60, 0, 16.5, 0, mat(0x4d8a3f));
-
-  // Terminal: uzun beyaz gövde + kuzey cephede koyu cam şerit.
-  const terminal = groupAt(TERMINAL_POS);
-  addBox(terminal, 160, 10, 24, 0, 5, 0, mat(0xf0f0ea));
-  addBox(terminal, 160, 7, 1, 0, 4.5, -12.5, mat(0x24333d));
-
-  // Boztepe pavilyonu: silindir teras + direkli konik çatı (çay bahçesi hissi).
-  const pavilion = groupAt(BOZTEPE_PAVILION_POS);
-  addMesh(pavilion, new THREE.CylinderGeometry(14, 14, 3, 20), mat(0xcfc8b8), 0, 1.5, 0);
-  addMesh(pavilion, new THREE.CylinderGeometry(0.9, 0.9, 4.5, 8), mat(0x6b4a2f), 0, 5.25, 0);
-  addMesh(pavilion, new THREE.ConeGeometry(16, 5, 20), mat(0x8a4a38), 0, 10, 0);
-}
-
-function buildCity(scene: THREE.Scene): void {
-  buildBuildings(scene);
-  buildCityLandmarks(scene);
-}
-
-// --- Termal görselleri ---
-// İşaretler fog'u kapatır: silindir + kümülüs + spiral 2-3 km'den de seçilir (sis 2200-7500 m).
 
 const THERMAL_CYLINDER_OPACITY = 0.10;
 const THERMAL_RING_OPACITY = 0.38;
@@ -1474,16 +940,10 @@ function buildThermalVisuals(scene: THREE.Scene): (dt: number) => void {
   for (const thermal of THERMALS) {
     const centerGroundY = heightAt(thermal.x, thermal.z);
     let minGroundY = centerGroundY;
-    const ixMin = Math.max(0, Math.floor((thermal.x - thermal.radius + HALF_WORLD_M) / CELL_SIZE_M));
-    const ixMax = Math.min(GRID_N, Math.ceil((thermal.x + thermal.radius + HALF_WORLD_M) / CELL_SIZE_M));
-    const izMin = Math.max(0, Math.floor((thermal.z - thermal.radius + HALF_WORLD_M) / CELL_SIZE_M));
-    const izMax = Math.min(GRID_N, Math.ceil((thermal.z + thermal.radius + HALF_WORLD_M) / CELL_SIZE_M));
-    for (let iz = izMin; iz <= izMax; iz++) {
-      for (let ix = ixMin; ix <= ixMax; ix++) {
-        const vx = -HALF_WORLD_M + ix * CELL_SIZE_M;
-        const vz = -HALF_WORLD_M + iz * CELL_SIZE_M;
+    for (let vx = thermal.x - thermal.radius; vx <= thermal.x + thermal.radius; vx += 40) {
+      for (let vz = thermal.z - thermal.radius; vz <= thermal.z + thermal.radius; vz += 40) {
         if (Math.hypot(vx - thermal.x, vz - thermal.z) <= thermal.radius) {
-          minGroundY = Math.min(minGroundY, HEIGHTFIELD[vertexIndex(ix, iz)]);
+          minGroundY = Math.min(minGroundY, heightAt(vx, vz));
         }
       }
     }
@@ -2061,13 +1521,13 @@ function buildTrees(scene: THREE.Scene): void {
   // Küme merkezi ve ağaç adayları aynı maskeden geçer: nemli, 30<h<1600 (plaj/deniz dışı),
   // eğim<32°, ova (r>550) ve termal (1,3r) dışı, çay parseli dışı.
   const siteOk = (x: number, z: number): boolean => {
+    // ponytail: OSM bina alanı çekirdekte ağaçsız (veri yokken de aynı; ağaçlar yalnız çekirdek dışı görünür).
+    if (Math.abs(x) < 14000 && Math.abs(z) < 14000) return false;
     if (Math.abs(x) > 3900 || Math.abs(z) > 3900) return false;
     if (Math.hypot(x, z) <= 550) return false; // iniş ovası
     if (THERMALS.some((t) => Math.hypot(x - t.x, z - t.z) < t.radius * 1.3)) return false;
     const h = heightAt(x, z);
     if (h <= 30 || h >= 1600) return false;
-    // Şehir çekirdeğinde ağaç yok: bina bütçesi korunur (parklar da basitlik için hariç).
-    if (x >= CITY_X_MIN_M && x <= CITY_X_MAX_M && z >= CITY_Z_NORTH_M && z <= CITY_Z_SOUTH_M && h < 200) return false;
     if (inRect(x, z, AIRPORT_RECT, 60) || inRect(x, z, PORT_RECT)) return false;
     if (Math.hypot(x - STADIUM_POS.x, z - STADIUM_POS.z) <= STADIUM_CLEAR_RADIUS_M) return false;
     const { dhdx, dhdz } = gradientAt(x, z); // ±5 m sonlu fark (heightAt üzerinden)
@@ -2207,10 +1667,12 @@ function buildDecorativeClouds(): THREE.Group {
 
 // Kıyı köpüğü şeridi: heightAt'in h=0,5 konturu boyunca ~35 m genişlikte düz şerit (build-time).
 function buildShoreFoam(): THREE.Mesh {
+  const bounds = activeMeta ?? FALLBACK_BOUNDS;
+  const stepX = 200;
   const points: Array<number | null> = [];
-  for (let x = -3900; x <= 3900; x += 100) {
+  for (let x = bounds.xMin; x <= bounds.xMax; x += stepX) {
     let shoreZ: number | null = null;
-    for (let z = -3000; z <= HALF_WORLD_M; z += 10) {
+    for (let z = bounds.zMin; z <= bounds.zMax; z += 50) {
       if (heightAt(x, z) > 0.5) {
         shoreZ = z;
         break;
@@ -2225,9 +1687,9 @@ function buildShoreFoam(): THREE.Mesh {
     const z0 = points[i];
     const z1 = points[i + 1];
     if (z0 === null || z1 === null) continue; // nokta yoksa şerit kopar
-    const x0 = -3900 + i * 100;
+    const x0 = bounds.xMin + i * stepX;
     const base = positions.length / 3;
-    positions.push(x0, 0.55, z0 - 17.5, x0 + 100, 0.55, z1 - 17.5, x0, 0.55, z0 + 17.5, x0 + 100, 0.55, z1 + 17.5);
+    positions.push(x0, 0.55, z0 - 17.5, x0 + stepX, 0.55, z1 - 17.5, x0, 0.55, z0 + 17.5, x0 + stepX, 0.55, z1 + 17.5);
     indices.push(base, base + 2, base + 1, base + 1, base + 2, base + 3);
   }
 
@@ -2246,7 +1708,9 @@ function buildShoreFoam(): THREE.Mesh {
 
 // --- createWorld ---
 
-export function createWorld(container: HTMLElement): WorldHandle {
+export async function createWorld(container: HTMLElement, data: WorldData, onProgress?: WorldProgressFn): Promise<WorldHandle> {
+  activeDem = data.dem;
+  activeMeta = data.meta;
   let renderer: THREE.WebGLRenderer;
   try {
     renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -2260,9 +1724,9 @@ export function createWorld(container: HTMLElement): WorldHandle {
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(HORIZON_COLOR_HEX);
-  scene.fog = new THREE.Fog(HORIZON_COLOR_HEX, 2200, 7500);
+  scene.fog = new THREE.Fog(HORIZON_COLOR_HEX, 6000, 24000);
 
-  const camera = new THREE.PerspectiveCamera(60, 16 / 9, 0.5, 15000);
+  const camera = new THREE.PerspectiveCamera(60, 16 / 9, 0.5, 60000);
   const groundAtOrigin = heightAt(0, 0);
   camera.position.set(18, groundAtOrigin + 12, 24);
   camera.lookAt(0, groundAtOrigin, 0);
@@ -2277,25 +1741,24 @@ export function createWorld(container: HTMLElement): WorldHandle {
   scene.add(buildSkyDome());
 
   const maxAnisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-  const terrainTexture = buildTerrainTexture(maxAnisotropy);
   const detailTexture = buildDetailTileTexture(maxAnisotropy);
-  scene.add(buildTerrainMesh(detailTexture, terrainTexture));
+  const terrainStreamer = createTerrainStreamer(scene, detailTexture, maxAnisotropy, data.meta);
+  await terrainStreamer.buildInitial(onProgress);
 
-  // Karadeniz düzlemi: z=-3500'den kuzeye ufka uzanır; arazi platosu (h=0) altında kalır.
-  const seaGeometry = new THREE.PlaneGeometry(16000, 8000);
+  // Deniz düzlemi: 240 km, y=0.4; DEM kotu altında kalan her yer su görünür.
+  const seaGeometry = new THREE.PlaneGeometry(240000, 240000);
   seaGeometry.rotateX(-Math.PI / 2);
   const sea = new THREE.Mesh(
     seaGeometry,
     new THREE.MeshStandardMaterial({ color: 0x1d4e4a, roughness: 0.3, metalness: 0 }),
   );
-  sea.position.set(0, 0.5, -7500);
+  sea.position.set(0, 0.4, 0);
   sea.matrixAutoUpdate = false;
   sea.updateMatrix();
   scene.add(sea);
   scene.add(buildShoreFoam());
 
   buildTrees(scene);
-  buildCity(scene);
   const cloudGroup = buildDecorativeClouds();
   scene.add(cloudGroup);
   const updateThermalVisuals = buildThermalVisuals(scene);
@@ -2616,7 +2079,15 @@ export function createWorld(container: HTMLElement): WorldHandle {
     hideDustPool();
   }
 
+  let streamTimerS = 0;
+
   function syncGlider(state: FlightState, input: Input, dt: number): void {
+    // Arazi/bina chunk akışı: 0,3 sn'de bir, glider çevresi (bütçe streamer içinde).
+    streamTimerS += Number.isFinite(dt) && dt > 0 ? dt : 0;
+    if (streamTimerS >= CHUNK_UPDATE_INTERVAL_S) {
+      streamTimerS = 0;
+      terrainStreamer.update(state.pos.x, state.pos.z);
+    }
     // Reset: flying'e dönüşte kırık rig yeni buildGlider ile değişir (R, main'de state'i sıfırlar).
     if (state.mode === 'flying' && debrisActive) restoreGlider();
     const wasFlying = prevMode === 'flying';
