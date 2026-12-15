@@ -33,14 +33,15 @@ yalnızca uyarı gösterir (bölüm 8).
 5. 60 FPS hedefi, orta seviye dizüstü donanımında.
 6. Sunucu/telemetri yok; uygulama yalnızca kendi statik dosyalarını ister, oyun sırasında ağ isteği yapmaz ve veri göndermez.
 7. Klavye düzeni fark etmeksizin (Türkçe Q/F, AZERTY) aynı fiziksel tuşlar aynı işi yapar.
+8. Trabzon morfolojisini taklit eden prosedürel şehir (binalar, yollar, landmark'lar, tek 2048×2048 zemin dokusu) — gerçek uydu/harita verisi kullanılmadan (bölüm 6).
 
 ### Hedef dışı (MVP'de yok)
 
 - Motorlu uçuş, pervane, yakıt.
 - Çok oyunculu / ağ kodu.
 - Gerçek CFD (hesaplamalı akışkanlar dinamiği), sertifikalı eğitim cihazı doğruluğu.
-- Gerçek uydu arazisi (Cesium/Google tiles), lisanslı harita verisi.
-- Dış 3D model, doku, ses ve font dosyaları — her şey prosedürel üretilir, font sistem fontudur.
+- Gerçek uydu/tile/harita verisi (Cesium/Google tiles, lisanslı harita verisi) ve gerçek Trabzon haritasının kopyalanması — Trabzon morfolojisi yalnızca prosedürel taklit edilir; dış asset ve ağ isteği yoktur (bölüm 6).
+- Dış 3D model, doku, ses ve font dosyaları — her şey prosedürel üretilir (zemin dokusu runtime canvas'tır, bölüm 6), font sistem fontudur.
 - Rüzgâr alanı ve yamaç kaldırma (sonraki aşama, bölüm 14); ayar kaydırıcıları (sliders).
 - Akrobasi (loop/takla), spin modeli. Stall + yatışta planör burun düşürerek spiral dalışa girebilir; bu davranış kabul edilir, gerçek spin simüle edilmez.
 - Dokunmatik uçuş kontrolleri. (Kamera sürükleme pointer ile çalışır, bölüm 8.)
@@ -302,7 +303,7 @@ bit-bit aynı olmalıdır (test 10).
 ### Yükseklik alanı (tek kaynak)
 
 - Izgara: 8 × 8 km, 256×256 segment → 257×257 köşe, `Float32Array` yükseklik alanı `world.ts`'te bir kez üretilir.
-  Segment sayısı tek sabit (`GRID_N = 256`); FPS gerekçesiyle 192'ye düşmek alanı, mesh'i ve örnekleyiciyi birlikte
+  Segment sayısı tek sabit (`GRID_N = 256` kalır; şehir dokusu/binaları bu ızgarayı ve `terrainAt` üçgen bölünmesini değiştirmez, fizik aynıdır); FPS gerekçesiyle 192'ye düşmek alanı, mesh'i ve örnekleyiciyi birlikte
   yeniden üretir (üçü de aynı sabitten türer), fizik eşikleri ve koordinatlar değişmez; his/zihinle daha kaba zemin ödünleşimi kabul edilir.
   Arazi mesh'i bu alanın köşelerinden kurulur. `terrainAt` aynı ızgarada mesh ile **aynı üçgen bölünmesini** kullanır:
   her hücre aynı köşegenden iki üçgene ayrılır, örnek noktanın üçgeni seçilip barycentric interpolasyon yapılır.
@@ -330,17 +331,46 @@ bit-bit aynı olmalıdır (test 10).
   Kıyı köpüğü şeridi: `heightAt`'in h = 0,5 m konturu boyunca (x −3900..3900, 100 m adım; her x'te
   z = −3000'den güneye ilk h > 0,5 noktası) ~35 m genişlikte, y = 0,55'te yarı saydam beyaz şerit;
   noktası olmayan x'te şerit kopar.
-- Renk (köşe başına, sıra çimen→nemli orman yeşili→çay→kaya→kar→plaj→ova): ana orman yeşili koyu
+- Renk (köşe başına, sıra çimen→nemli orman yeşili→çay→kaya→kar→plaj→şehir zemini→ova): ana orman yeşili koyu
   (0x3a6b35) + hash çimen varyasyonu + nem alanı (`valueNoise(x,z,5,30)`) ile koyu/açık yeşil yamaları;
   çay: h < 320 m, eğim < 20°, kuzeye bakan yamaçta (`dhdz > 0`) 220 m parsel hash'iyle iki açık yeşil mozaik;
   kaya `ROCK_HEIGHT_M = 1500` / `ROCK_SLOPE_DEG = 38` (bantlarıyla), kar `SNOW_LINE_M = 1900` (bant 250);
-  plaj: `z < −2400 && h < 2,5` kum rengi; ovanın özel kuru-çim rengi sonda uygulanır. Doku dosyası yok.
+  plaj: `z < −2400 && h < 2,5` kum rengi; şehir alanında vertex rengi açık gri-bej şehir zeminine çekilir; ovanın özel kuru-çim rengi sonda uygulanır. Doku dosyası yok.
 - Mesh: köşe konumları yükseklik alanından yazılır (`PlaneGeometry` döndürülüp yüksekliği alanla doldurulur).
-  Kamera yakınında yoğunlaştırma (LOD) yoktur.
+  UV: tek prosedürel 2048×2048 zemin dokusu 8×8 km alanı kaplar (3,9 m/px), tekrar yoktur; `CanvasTexture`
+  `flipY=false`, `px=(x+4000)/8000*2048`, `py=(z+4000)/8000*2048` (`x` doğu, `z` güney). Doku runtime
+  canvas'ta üretilir, dış dosya yoktur; tekrarlı detay dokusu bununla değişir. Doku çarpan katmanıdır:
+  şehir dışında beyaza yakındır (vertex biyom renkleri görünür), şehir içinde blok dokusu, asfalt yollar,
+  parklar ve pist boyanır. Kamera yakınında yoğunlaştırma (LOD) yoktur; çözünürlük hissi artan geometri/LOD
+  yerine tek dokuda üretilir (bölüm 9).
 - Orman: küme yerleşimi, ~180 merkez (nem > 0,45; 30 < h < 1600; eğim < 32°; ova r > 550, termal 1,3r,
-  plaj/deniz ve çay parseli dışı), küme başına 8–18 ağaç (±180 m üçgen dağılım, her aday aynı maskeden
-  geçer), ladin yüksekte / yapraklı alçakta (600 m üstü tamamen ladin), ölçek 1,2–2,0, tohumlu
-  `mulberry32`. Bütçe bölüm 9'dadır.
+  plaj/deniz ve çay parseli dışı; şehir çekirdeği bbox'ı dışı: `x -3300..3300`, `z -2400..750`, `h<200`),
+  küme başına 8–18 ağaç (±180 m üçgen dağılım, her aday aynı maskeden geçer), ladin yüksekte / yapraklı
+  alçakta (600 m üstü tamamen ladin), ölçek 1,2–2,0, tohumlu `mulberry32`. Parklar için istisna yapılmaz
+  (basitleştirme); ağaç bütçesi binalara kayar, toplam bütçe bölüm 9'dadır.
+
+### Şehir: Trabzon morfolojisi (prosedürel taklit)
+
+- **Yerleşim:** kuzeyde Karadeniz; doğu-batı uzanan kıyı şeridi şehri (`z -2400..+750`, `x -3300..+3300`).
+  Sahil bulvarı `z≈-2250`; Meydan çekirdeği `(0,-1400)` civarı; Maraş Caddesi GD diyagonal; Tanjant güney
+  kuşak yolu; Değirmendere vadisi GB yolu; kuzey-güney bağlantıları ~700 m aralıkla. Zağnos/Değirmendere
+  vadi yeşil hatları; eski şehir iki vadi arası üçgen plato + güneyde kale hissi.
+- **Landmark ve özel alanlar:** liman kuzeydoğu (`x 950..1650`, `z -2550..-2250`); havalimanı pisti doğu
+  kıyısında doğu-batı (`x 2000..3350`, `z -2580..-2380`) + terminal; Şenol Güneş Stadyumu batı kıyısı
+  `(-2350,-1950)`; Ayasofya batı `(-1150,-1850)`; Atatürk Köşkü GD tepesi `(1150,950)`; Boztepe güney
+  tepesi seyir/çay bahçesi. İniş ovası merkezi `r<220` m plaza/park olarak açık kalır; spawn/iniş davranışı
+  ve arazi düzleştirme yarıçapı değişmez.
+- **Binalar:** tek `InstancedMesh` kutu geometri, hedef ~2800 bina (≤~35k üçgen, 1 draw call), tohumlu
+  `mulberry32`; yükseklik çekirdekte 12-30 m, kenarlarda 6-12 m; footprint 14-28 m. Bina tabanı
+  `heightAt`'e ~2-3 m gömülür (eğimde uçan bina olmaması için). Dışarıda bırakılır: deniz/plaj (`h<3`),
+  eğim ≥14°, `h>200` m, yol koridorları, pist, liman, stadyum, plaza `r<220` m. Termal merkezleri
+  dışlanmaz; binalar termalin içinden geçebilir (yalnızca görsel).
+- **Landmark'lar:** yerinde prosedürel basit geometri (≤~2k üçgen, ~10 draw call): Ayasofya (kutu + yarım
+  küre kubbe + ince silindir minare), Atatürk Köşkü (beyaz kutu + çatı), stadyum (elips silindir gövde +
+  yeşil saha kutusu), havalimanı terminali (uzun beyaz kutu), Boztepe küçük pavilyon/terası. Liman
+  konteynerleri bina `InstancedMesh`'ine renkli alçak kutular olarak girer.
+- **Bilinen tavan:** şehir görseldir, bina çarpışması yok — alçakta bina içinden geçme görseli kabul
+  edilir; fizik yalnızca `terrainAt`'tedir (bölüm 11).
 
 ### Termal kolonları
 
@@ -410,14 +440,14 @@ Test 4/5 ve manuel "işaret kontrolü" bunu yakalar; tablo değişirse testler g
 
 | Parça | Geometri | Not |
 |---|---|---|
-| Gövde | `LatheGeometry` profil (~12 nokta, 20 segment, `rotateX(π/2)` ile eksen Z): burun z=-3,4 r→0, kokpit civarı maks ~0,63, kuyruk z~+3,5 r→küçük | Beyaz, metalikliği düşük |
-| Kanopi | Alçaltılmış uzun kubbe (yarım sfer, ince/uzun ölçekli) + gövdeye oturan iki çerçeve halkası | Koyu yarı saydam; alt yarı gövde içinde |
-| İç kanat | Kökten 2,8 m'ye incelen prizma (kiriş 1,15→0,8 m, kalınlık 0,14→0,10 m); kök grubunda incidence +6° ve dihedral 3° | Firar kenarında sabit ~8° droop'lu flap pivotu |
-| Dış kanat | x=side·2,8 m'deki flex pivotunun çocuğu; 2,8→7,5 m inceltme (kiriş→0,55, kalınlık→0,06, uçta +0,35 m z süpürme) | Turuncu uç şeridi (son 0,9 m) + yukarı winglet; inceltme kutu köşelerini x oranıyla ölçekler |
-| Kanatçıklar | Dış parçada, flex pivotunun çocuğu iki parça | Roll girdisiyle ters yönlü ±20° döner; kendi `rotation.x` deseni aynen |
-| T-kuyruk | Süpürülmüş dikey yüzgeç + tepede yatay stabilizatör (span ~3,0 m), turuncu fin bandı | İrtifa dümeni tepede, istikamet dümeni yüzgeç arkası alt kısımda; ikisi de ±20° |
-| İniş takımı | Tekerlek: torus lastik + hub silindir | Alt kenar tam -0,60 m; temas payının görsel karşılığı |
-| Detay | Burun pitotu (ince silindir), kuyruk gövdesinde turuncu halka (torus, profil yarıçapına oturur), anten, basık sfer kanat kökü kaportası | Toplam planör ≤ ~2k üçgen |
+| Gövde | `LatheGeometry` profil (15 nokta, 20 segment, `rotateX(π/2)` ile eksen Z): burun z=-3,4, kokpit r~0,41, kuyruk z~+3,5; grup `scale.x=0,80` ile oval kesit (gen ~0,66 m / yük ~0,82 m), z>0,8'de smoothstep upsweep (+0,12 m) | Beyaz, metalikliği düşük |
+| Kanopi | Yarım sfer kubbe (r=0,58, scale 0,80×0,50×1,60; boy ~1,86 m), merkez (0, +0,42 üstü, -1,60), gövde üstünden ~0,2 m taşar; iki çerçeve halkası (±0,55 dz) + koyu başlık bloğu | Koyu yarı saydam |
+| İç kanat | NACA airfoil loft (istasyonlar span 0→2,8 m): kiriş 0,98→0,80, kalınlık %13→11, leZ -0,45→-0,30; kök grubunda incidence +6° ve dihedral 3° | Firarda mini-loft flap, sabit ~8° droop |
+| Dış kanat | x=side·2,8 m'deki flex pivotunun çocuğu; loft 2,8→7,5 m: kiriş 0,80→0,62 (4,6 m)→0,47 (6,2 m)→0,38 (7,5 m), kalınlık %11→8, hilal leZ -0,30→+0,05, uçta washout -2° | Turuncu uç 6,6→7,5 m ayrı loft parça; blended winglet (yükseklik 0,47 m, 12° dışa cant, kök filleti, turuncu uç şeridi, fin bandı aynen) |
+| Kanatçıklar | Flap iç kanatta, aileron flex pivotunun çocuğu; ikisi de mini-loft (flap kiriş 0,30→0,26 %8, aileron 0,32→0,24 %7), firarları kanat firarıyla hizalı | Roll girdisiyle ters yönlü ±20° döner; kendi `rotation.x` deseni aynen |
+| T-kuyruk | Fin düşey loft (yükseklik 1,25 m, kiriş 0,95→0,62, leZ geriye 0,30 m süpürme) + tepede stabilizatör loft (span 2,3 m, kök 0,40→uç 0,24, %9), turuncu fin bandı, fin ön kenarında düşey TE probu (r=0,015, boy 0,3 m) | Elevator mini-loft pivot z=2,90 (firar 3,22 ile hizalı), rudder mini-loft pivot z=2,90 (firar ~3,26 ile hizalı); ikisi de ±20° |
+| İniş takımı | Ana tekerlek: torus lastik Ø0,35 (r=0,13, tüp 0,045) + hub; üstünde kapak plakası (0,30×0,02×0,55); küçük kuyruk tekerleği (r=0,07, tüp 0,03) z~3,15 | Ana tekerlek alt kenarı tam -0,60 m (merkez y=-0,425); temas payının görsel karşılığı |
+| Detay | Burun pitotu (ince silindir), kuyruk gövdesinde turuncu halka (torus r=0,185, z=2,1, scale.x 0,8; yarıçap + upsweep ofsetine oturur), inceltilmiş anten (0,025×0,20×0,12), küçültülmüş basık sfer kanat kökü kaportası (1,6×0,28×0,95) | Toplam planör ~3,6k üçgen (bkz. bölüm 9 hesabı) |
 
 Kontrol yüzeyi açıları çubuk sapmasından sürülür (kare başına `lerp(x, y, 1 − exp(−dt/0.08))` ile yumuşatılır):
 elevator `input.pitch · 20°`, kanatçıklar ters yönlü `∓input.roll · 20°`, dümen `input.yaw · 20°`.
@@ -429,7 +459,7 @@ fiziğe etki etmez. `clNom = clamp(CONFIG.clPerAoaDeg·aoaDeg, CONFIG.clMin, CON
 Hedef: `sym = clamp((n−1)·7, −8, 16) + clamp(thermalLift, 0, 6)·0,5`, `asym = smoothedRollRad·20`,
 sağ hedef `sym − asym`, sol hedef `sym + asym`; `mode ≠ 'flying'` ise hedefler −2° (yerde droop, asimetri 0).
 Yay: yarı örtük Euler, `ω = 2π·1,1`, `ζ = 0,18`; `dt` sonlu/pozitif değilse 0, `dt ≤ 0,05` kırpılır;
-bükülme açısı [−10°, +18°] kırpılır. Atama `pivot.rotation.z = side·angleRad` (pozitif açı = uç yukarı);
+bükülme açısı [−10°, +18°] kırpılır. Atama sağda `deg(flexRight + 3°)`, solda `−deg(flexLeft + 3°)` (taban dış dihedral +3°; yay hedefleri aynı, toplam uç dihedral ~6,5°);
 kanatçık pivotları flex'in çocuğudur, kendi `rotation.x` atamaları aynen kalır.
 
 Ölçek: gerçek planör yaklaşık 15 m kanat açıklığı (yarı kanat 7,5 m), gövde burun-kuyruk ~6,9 m. Sahne birimleri metredir.
@@ -532,7 +562,9 @@ Yaklaşma rehberi yardım metninde yazar: hedef hız 80–90 km/h, sink < 1.5 m/
 |---|---|
 | FPS | 60 (orta seviye laptop) (ölçüldü: 60,1 fps preview build) |
 | Arazi üçgeni | ≤ 150k (256×256 = 131k) |
-| Planör (≤ ~2k üçgen) + termal silindirleri/halkaları + instanced puff'lar (kümülüs + spiral) | ≤ 9k üçgen |
+| Planör (~3,6k üçgen) + termal silindirleri/halkaları + instanced puff'lar (kümülüs + spiral) | ≤ 9k üçgen |
+
+Planör üçgen hesabı (yaklaşık, sayarak): gövde lathe 14 aralık × 20 segment × 2 = 560; airfoil loft halkası 17 nokta (LE tek + 7 üst + TE üst/alt ayrı + 7 alt) → istasyon aralığı başına 34 üçgen, iki uç kapağı 34 üçgen: iç kanat 2×(2 aralık+kapak)=204, dış kanat 2×136=272, turuncu uç 2×68=136, flap 2×68=136, aileron 2×68=136, winglet 2×68=136, fin 68, rudder 68, stabilizatör ve elevator (3 istasyon) 102'şer; sfer/torus/silindir/kutu detaylar (kanopi 342, çerçeveler 320, kök kaportası 168, tekerlekler, halkalar, kutular) ~1,6k. Toplam ~3,6k üçgen.
 | Ağaçlar | 3 draw call (gövde + ladin + yapraklı `InstancedMesh`), ~2300 ağaç, ≤ 60k üçgen (açık silindir gövde 5 seg, açık koni ladin 6 seg, icosahedron yapraklı; ~180 küme, tohumlu yerleşim, ovada/termalde/eğimde/plajda/çayda yok) |
 | Dekoratif bulutlar | sprite (her biri 2 üçgen, ~25 draw call; termal başına sprite yok, termali kümülüs + spiral işaretler) |
 | Pixel ratio | ≤ 2 (`min(devicePixelRatio, 2)`), anti-aliasing açık |
