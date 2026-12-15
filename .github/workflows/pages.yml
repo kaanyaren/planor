@@ -13,6 +13,7 @@ jobs:
   build:
     permissions:
       contents: read
+      pages: write # configure-pages siteyi bulmak/olusturmak icin gerekli
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
