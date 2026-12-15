@@ -226,6 +226,12 @@ async function boot(): Promise<void> {
       camera.position.copy(camTarget);
     }
     applyLookAt();
+    // Dinamik near: oran küçülür, uzak yüzeylerde derinlik hassasiyeti artar (deniz/arazi z-fighting giderir).
+    // Tavanlar: hedefe mesafenin beşte biri (planör kırpılmaz) ve irtifanın %8'i büyütür.
+    const camDistM = camera.position.distanceTo(gliderPosVec());
+    const aglM = Math.max(0, state.pos.y - state.groundY);
+    camera.near = clamp(Math.min(aglM * 0.08, camDistM * 0.2), 0.5, 100);
+    camera.updateProjectionMatrix();
   }
 
   snapCamera();

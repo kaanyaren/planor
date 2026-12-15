@@ -20,10 +20,11 @@
     "yMin": 6127,
     "yMax": 6158,
     "source": "https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2020_3857/default/GoogleMapsCompatible/14/{y}/{x}.jpg",
-    "attribution": "Sentinel-2 (ESA) / EOX"
+    "attribution": "Sentinel-2 (ESA) / EOX",
+    "compositeNote": "512px: 2x2 z15 composite (3.6 m/px) written at z14 paths"
   },
   "sources": {
-    "dem": "SRTM/AWS Terrain Tiles (SRTM public domain; Mapzen attribution)",
+    "dem": "Copernicus WorldDEM-10 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 (GLO-30, ESA Copernicus)",
     "sat": "Sentinel-2 (ESA) via EOX WMTS s2cloudless",
     "osm": "© OpenStreetMap contributors (ODbL)"
   },

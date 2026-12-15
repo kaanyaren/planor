@@ -23,6 +23,7 @@ const TEXT = {
   thermal: 'TERMAL',
   thermalNavLabel: 'Termal',
   thermalNavArrow: '↑',
+  landingNavArrow: '↑',
   thermalNavInside: 'Termalde',
   landingLabel: 'Meydan',
   landingHigh: 'YÜKSEK',
@@ -143,9 +144,10 @@ export function createHud(root: HTMLElement): HudHandle {
   // Meydan yaklaşma göstergesi: termalin altı; yalnızca flying'de görünür.
   const landingNav = make('div', 'hud-landing-nav hud-no-click');
   landingNav.setAttribute('aria-hidden', 'true');
+  const landingNavArrow = make('span', 'hud-landing-nav-arrow', TEXT.landingNavArrow);
   const landingNavLabel = make('span', 'hud-landing-nav-label', TEXT.landingLabel);
   const landingNavVal = make('span', 'hud-landing-nav-val');
-  landingNav.append(landingNavLabel, landingNavVal);
+  landingNav.append(landingNavArrow, landingNavLabel, landingNavVal);
   landingNav.hidden = true;
 
   const cameraLabel = make('div', 'hud-camera hud-no-click', TEXT.cameraChase);
@@ -323,6 +325,7 @@ export function createHud(root: HTMLElement): HudHandle {
   let varioColor = '';
   let landingColor = '';
   let lastThermalArrowDeg: number | null = null;
+  let lastLandingArrowDeg: number | null = null;
 
   function setHelp(open: boolean): void {
     helpOpen = open;
@@ -451,6 +454,15 @@ export function createHud(root: HTMLElement): HudHandle {
           ? `${intFmt.format(Math.round(distM))} ${TEXT.altitudeUnit}`
           : `${oneFmt.format(distM / 1000)} ${TEXT.distanceUnit}`;
       setText(landingNavVal, `${distText} · ${statusText}`);
+      // Meydan oku: termal oku kalıbı; hedef (0,0). Merkezde (<1 m) yön tanımsız, son açı kalır.
+      if (distM >= 1) {
+        const bearingDeg = (Math.atan2(-state.pos.x, state.pos.z) * 180) / Math.PI;
+        const relDeg = Math.round((((bearingDeg - heading + 540) % 360) - 180));
+        if (relDeg !== lastLandingArrowDeg) {
+          lastLandingArrowDeg = relDeg;
+          landingNavArrow.style.transform = `rotate(${relDeg}deg)`;
+        }
+      }
     }
 
     // Uyarılar.
@@ -519,6 +531,7 @@ export function createHud(root: HTMLElement): HudHandle {
     setHidden(thermalNav, true);
     setHidden(landingNav, true);
     lastThermalArrowDeg = null;
+    lastLandingArrowDeg = null;
     setHidden(cameraTransition, true);
     textCache.clear();
     // Yardım kartının açıklığı değişmez; diğer kart görünümleri sonraki update'te yeniden türetilir.

@@ -201,6 +201,14 @@ html, body {
 .hud-landing-nav-val { color: var(--ink); font-weight: 700; }
 .hud-landing-nav.is-good .hud-landing-nav-val { color: var(--good); }
 .hud-landing-nav.is-warn .hud-landing-nav-val { color: var(--accent); }
+.hud-landing-nav-arrow {
+  display: inline-block;
+  font-size: 16px;
+  font-weight: 900;
+  line-height: 1;
+}
+.hud-landing-nav.is-good .hud-landing-nav-arrow { color: var(--good); }
+.hud-landing-nav.is-warn .hud-landing-nav-arrow { color: var(--accent); }
 
 .hud-camera {
   position: absolute;

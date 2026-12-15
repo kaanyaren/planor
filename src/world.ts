@@ -241,6 +241,30 @@ export async function loadWorldData(onProgress?: WorldProgressFn): Promise<World
   return { meta, dem };
 }
 
+// DEM ızgarasını shader'da piksel başına normal için dokuya çevirir.
+// FloatType tercih edilir: half-float kuantizasyonu (~1 m @2000 m) gradyanda kontur şeritlenmesi yapar.
+function buildDemTexture(data: WorldData, useFloat: boolean): THREE.DataTexture | null {
+  if (!data.dem || !data.meta?.dem) return null;
+  const { w, h } = data.meta.dem;
+  let tex: THREE.DataTexture;
+  if (useFloat) {
+    const heights = new Float32Array(data.dem.length);
+    for (let i = 0; i < data.dem.length; i++) heights[i] = data.dem[i]!;
+    tex = new THREE.DataTexture(heights, w, h, THREE.RedFormat, THREE.FloatType);
+  } else {
+    const half = new Uint16Array(w * h);
+    for (let i = 0; i < data.dem.length; i++) half[i] = THREE.DataUtils.toHalfFloat(data.dem[i]!);
+    tex = new THREE.DataTexture(half, w, h, THREE.RedFormat, THREE.HalfFloatType);
+  }
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.generateMipmaps = true;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 function demHeightAt(x: number, z: number): number | null {
   const meta = activeMeta;
   const dem = activeDem;
@@ -297,9 +321,9 @@ function buildDetailTileTexture(maxAnisotropy: number): THREE.CanvasTexture {
   if (!ctx) throw new Error('Detay dokusu için 2D canvas bağlamı gerekli.');
   const image = ctx.createImageData(DETAIL_TILE_SIZE, DETAIL_TILE_SIZE);
   const octaves: ReadonlyArray<{ cells: number; weight: number }> = [
-    { cells: 4, weight: 0.5 },
-    { cells: 8, weight: 0.3 },
-    { cells: 16, weight: 0.2 },
+    { cells: 16, weight: 0.5 },
+    { cells: 32, weight: 0.3 },
+    { cells: 64, weight: 0.2 },
   ];
   for (let y = 0; y < DETAIL_TILE_SIZE; y++) {
     for (let x = 0; x < DETAIL_TILE_SIZE; x++) {
@@ -322,7 +346,7 @@ function buildDetailTileTexture(maxAnisotropy: number): THREE.CanvasTexture {
         value += (top + (bottom - top) * sy) * weight;
         weightSum += weight;
       }
-      const grey = Math.round(175 + (value / weightSum) * 80);
+      const grey = Math.round(215 + (value / weightSum) * 40); // düşük kontrast: benek deseni görünmesin
       const offset = (y * DETAIL_TILE_SIZE + x) * 4;
       image.data[offset] = grey;
       image.data[offset + 1] = grey;
@@ -534,10 +558,39 @@ function buildChunkGeometry(entry: TerrainChunkEntry, segments: number): THREE.B
   geometry.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
   geometry.setIndex(new THREE.BufferAttribute(indices, 1));
   geometry.computeVertexNormals();
+  // Yüzey normalleri geniş örnekli gradyandan: DEM hücre titreşimi (şehirde bina yükseklikleri dahil)
+  // yüz ortalamasıyla facet parıltısı yapıyordu. Konumlar aynı kalır (çarpışma zemini değişmez).
+  const normals = geometry.getAttribute('normal');
+  const sampleM = Math.max(90, (xMax - xMin) / segments);
+  for (let i = 0; i < vertCount; i++) {
+    const px = positions[i * 3]!;
+    const pz = positions[i * 3 + 2]!;
+    // 3×3 Sobel ortalaması: iki noktalı gradyan DSM sivriliklerini tek köşede normale taşır (elmas parıltı).
+    let right = 0, left = 0, down = 0, up = 0;
+    for (const dzOff of [-sampleM, 0, sampleM]) {
+      right += heightAt(px + sampleM, pz + dzOff);
+      left += heightAt(px - sampleM, pz + dzOff);
+    }
+    for (const dxOff of [-sampleM, 0, sampleM]) {
+      down += heightAt(px + dxOff, pz + sampleM);
+      up += heightAt(px + dxOff, pz - sampleM);
+    }
+    const dhdx = (right - left) / (6 * sampleM);
+    const dhdz = (down - up) / (6 * sampleM);
+    const invLen = 1 / Math.hypot(dhdx, 1, dhdz);
+    normals.setXYZ(i, -dhdx * invLen, invLen, -dhdz * invLen);
+  }
   return geometry;
 }
 
-function createChunkMaterial(entry: TerrainChunkEntry, detailTex: THREE.Texture): THREE.MeshStandardMaterial {
+interface DemUniforms {
+  uDemMap: { value: THREE.Texture };
+  uDemOrigin: { value: THREE.Vector2 };
+  uDemInvExtent: { value: THREE.Vector2 };
+  uDemTap: { value: THREE.Vector2 };
+}
+
+function createChunkMaterial(entry: TerrainChunkEntry, detailTex: THREE.Texture, demUniforms: DemUniforms | null): THREE.MeshStandardMaterial {
   const material = new THREE.MeshStandardMaterial({
     color: entry.tex ? 0xffffff : 0x8a8d84,
     ...(entry.tex ? { map: entry.tex } : {}),
@@ -546,23 +599,47 @@ function createChunkMaterial(entry: TerrainChunkEntry, detailTex: THREE.Texture)
     side: THREE.DoubleSide, // skirt şeridi winding'i; performans bedeli bilinçli kabul
   });
   // Detay karosu dünya uzayında: UV, vMapUv yerine vWorldPos3.xz/44.
+  // Normal: vertex yerine fragment'ta DEM dokusundan ±75 m tap'lerle — üçgen interpolasyonu faset desenini üretmez.
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uDetailMap = { value: detailTex };
+    if (demUniforms) {
+      Object.assign(shader.uniforms, demUniforms);
+    }
     shader.vertexShader = 'varying vec3 vWorldPos3;\n' + shader.vertexShader.replace(
       '#include <worldpos_vertex>',
       '#include <worldpos_vertex>\n\tvWorldPos3 = (modelMatrix * vec4(transformed, 1.0)).xyz;',
     );
     shader.fragmentShader =
       'uniform sampler2D uDetailMap;\nvarying vec3 vWorldPos3;\n' +
+      (demUniforms ? 'uniform sampler2D uDemMap;\nuniform vec2 uDemOrigin;\nuniform vec2 uDemInvExtent;\nuniform vec2 uDemTap;\n' : '') +
       shader.fragmentShader.replace(
         '#include <map_fragment>',
         [
           '#include <map_fragment>',
           '{ float dFade = 1.0 - smoothstep(150.0, 500.0, length(vViewPosition)); diffuseColor.rgb *= mix(vec3(1.0), texture2D(uDetailMap, vWorldPos3.xz / 44.0).rgb, dFade); }',
+          '#ifdef USE_MAP',
+          '{ float ndv = abs(dot(normalize(vNormal), normalize(vViewPosition))); float graz = 1.0 - smoothstep(0.03, 0.35, ndv); diffuseColor.rgb = mix(diffuseColor.rgb, texture2D(map, vMapUv, 2.0).rgb, graz * 0.9); }',
+          '#endif',
         ].join('\n'),
       );
+    if (demUniforms) {
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <normal_fragment_begin>',
+        [
+          '#include <normal_fragment_begin>',
+          '{',
+          'vec2 demUv = (vWorldPos3.xz - uDemOrigin) * uDemInvExtent;',
+          'float dhx = texture2D(uDemMap, demUv + vec2(uDemTap.x, 0.0), 2.0).r - texture2D(uDemMap, demUv - vec2(uDemTap.x, 0.0), 2.0).r;',
+          'float dhz = texture2D(uDemMap, demUv + vec2(0.0, uDemTap.y), 2.0).r - texture2D(uDemMap, demUv - vec2(0.0, uDemTap.y), 2.0).r;',
+          'vec3 demN = normalize(vec3(-dhx / 300.0, 1.0, -dhz / 300.0));',
+          'if (!gl_FrontFacing) demN = -demN;',
+          'normal = normalize((viewMatrix * vec4(demN, 0.0)).xyz);',
+          '}',
+        ].join('\n'),
+      );
+    }
   };
-  material.customProgramCacheKey = () => 'terrain-detail-world';
+  material.customProgramCacheKey = () => (demUniforms ? 'terrain-detail-world-dem' : 'terrain-detail-world');
   return material;
 }
 
@@ -649,7 +726,14 @@ function createTerrainStreamer(
   detailTex: THREE.Texture,
   maxAnisotropy: number,
   meta: WorldMeta | null,
+  demTex: THREE.DataTexture | null,
 ): TerrainStreamer {
+  const demUniforms: DemUniforms | null = demTex && meta?.dem ? {
+    uDemMap: { value: demTex },
+    uDemOrigin: { value: new THREE.Vector2(meta.xMin, meta.zMin) },
+    uDemInvExtent: { value: new THREE.Vector2(1 / ((meta.dem.w - 1) * meta.dem.spacingM), 1 / ((meta.dem.h - 1) * meta.dem.spacingM)) },
+    uDemTap: { value: new THREE.Vector2(150 / ((meta.dem.w - 1) * meta.dem.spacingM), 150 / ((meta.dem.h - 1) * meta.dem.spacingM)) },
+  } : null;
   const entries = buildChunkEntries(meta);
   const textureLoader = new THREE.TextureLoader();
   const facadeTex = buildFacadeTexture('#e8e2da', 20261219);
@@ -685,7 +769,7 @@ function createTerrainStreamer(
   const buildChunk = (entry: TerrainChunkEntry, segments: number): void => {
     const geometry = buildChunkGeometry(entry, segments);
     if (!entry.material) {
-      entry.material = createChunkMaterial(entry, detailTex);
+      entry.material = createChunkMaterial(entry, detailTex, demUniforms);
       ensureTexture(entry);
     }
     if (entry.mesh) {
@@ -1780,7 +1864,9 @@ export async function createWorld(container: HTMLElement, data: WorldData, onPro
 
   const maxAnisotropy = Math.min(16, renderer.capabilities.getMaxAnisotropy());
   const detailTexture = buildDetailTileTexture(maxAnisotropy);
-  const terrainStreamer = createTerrainStreamer(scene, detailTexture, maxAnisotropy, data.meta);
+  onProgress?.(85, 'Yükseklik dokusu hazırlanıyor');
+  const demTexture = buildDemTexture(data, renderer.extensions.has('OES_texture_float_linear'));
+  const terrainStreamer = createTerrainStreamer(scene, detailTexture, maxAnisotropy, data.meta, demTexture);
   await terrainStreamer.buildInitial(onProgress);
 
   // Deniz düzlemi: 240 km, y=0.4; DEM kotu altında kalan her yer su görünür.

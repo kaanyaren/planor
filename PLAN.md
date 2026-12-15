@@ -59,7 +59,7 @@ kamerası ve uçuş göstergeleri (HUD). Masaüstü klavyesi hedeflenir; mobil y
 | 3D motor | **Three.js (WebGL)** | Tarayıcı standardı, su katılmamış WebGL kodundan çok daha hızlı geliştirme. `three` + `@types/three` eşleşen sürümlerle kurulur, `package-lock.json`'a sabitlenir |
 | Fizik | **Özel uçuş modeli** | Rapier/cannon-es katı cisim motorları uçuşa uygun değildir; lift/drag hesabı saf fonksiyondur ve birim test edilebilir |
 | Test | **Vitest** | Sadece uçuş modelinin saf fonksiyonları test edilir |
-| Veri bake | **`scripts/bake-trabzon.mjs` (Node) + `pngjs` (devDependency)** | DEM, uydu dokuları ve OSM bina verisi offline bake edilir (`npm run bake:data`); `pngjs` yalnızca bake aracıdır — gerekçe: Node'da PNG decoder yoktur (AWS terrarium tile'ları PNG'dir). Runtime bundle'ına girmez |
+| Veri bake | **`scripts/bake-trabzon.mjs` (Node) + `pngjs` + `tiff` + `jpeg-js` (devDependency)** | DEM, uydu dokuları ve OSM bina verisi offline bake edilir (`npm run bake:data`); `tiff`/`jpeg-js` yalnızca bake aracıdır — gerekçe: Node'da GeoTIFF/JPEG decoder yoktur (`tiff` Copernicus COG decode'u, `jpeg-js` uydu JPEG composite decode/encode içindir; DEM artık terrarium değil COG kaynaklı olduğundan `pngjs` kullanılmıyor). Runtime bundle'ına girmez |
 | Dağıtım | Statik dosyalar | Herhangi bir statik host; sunucu kodu yok. Bake verisi `public/data` + `public/sat` altında statik dosyalarla birlikte sunulur |
 
 Tarayıcı tabanı: güncel evergreen (Chrome/Firefox/Safari/Edge son iki ana sürüm), ES modülleri ve WebGL şarttır.
@@ -417,8 +417,9 @@ fiziğe zaman/rastgele girmez. Silindir verisi `THERMALS` listesinden okunur; ve
 
 ### Gökyüzü, ışık, gölge
 
-- `scene.fog`: 6000–24000 m (6–24 km). Kamera `near = 1`, `far = 40000` (40 km; sis 24 km'de bittiği ve
-  chunk'lar 30 km ötesinde çizilmediği için yeterli, oran derinlik hassasiyetini korur).
+- `scene.fog`: 6000–24000 m (6–24 km). Kamera `far = 40000` (sis 24 km'de bittiği ve chunk'lar 30 km
+  ötesinde çizilmediği için yeterli); `near` her karede dinamik: `clamp(min(AGL×0.08, kamera mesafesi×0.2), 0.5, 100)`
+  — sabit küçük near, uzak yüzeylerde deniz/arazi z-fighting'i (çapraz titreme bantları) yapıyordu.
 - Arka plan MVP'de düz renk + sis; degrade gökyüzü kubbesi isteğe bağlı cilada (adım 10) — kubbe
   `syncGlider`'da planör konumunu izler (origin-merkezli kubbe 9 km yarıçapında kamerayı dışarıda bırakıyordu).
 - HemisphereLight + tek DirectionalLight. **Gerçek zamanlı gölge haritası MVP'de yoktur** (karar: kapalı, opsiyonel değil).
