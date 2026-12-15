@@ -22,6 +22,10 @@ const TEXT = {
   thermalNavLabel: 'Termal',
   thermalNavArrow: '↑',
   thermalNavInside: 'Termalde',
+  landingLabel: 'Meydan',
+  landingHigh: 'YÜKSEK',
+  landingOk: 'TAM',
+  landingLow: 'ALÇAK',
   glideLabel: 'Süzülüş',
   compassLabel: 'Pusula',
   stall: 'STALL',
@@ -47,8 +51,9 @@ const TEXT = {
     ['H', 'Yardım kartı'],
     ['Fare sürükle', 'Bakış yönü'],
     ['Tekerlek', 'Kamera mesafesi'],
+    ['Yerde S / A / D', 'Fren + yönlendirme'],
   ] as readonly (readonly [string, string])[],
-  helpGuide: 'Yaklaşma: hedef 80–90 km/h, sink < 1,5 m/s, kanatlar düz, iniş ovada. Pusula altındaki termal oku en yakın termal kolonunu gösterir.',
+  helpGuide: 'Yaklaşma: hedef 80–90 km/h, sink < 2 m/s (son anda flare: S çek), kanatlar düz, iniş ovada. Yerde S fren yapar. Pusula altındaki termal oku en yakın termal kolonunu gösterir.',
   pauseTitle: 'Duraklatıldı',
   pauseHint: 'Devam etmek için P tuşuna basın',
   landedTitle: 'Yumuşak iniş',
@@ -107,6 +112,14 @@ export function createHud(root: HTMLElement): HudHandle {
   const thermalNavVal = make('span', 'hud-thermal-nav-val');
   thermalNav.append(thermalNavArrow, thermalNavLabel, thermalNavVal);
   thermalNav.hidden = true;
+
+  // Meydan yaklaşma göstergesi: termalin altı; yalnızca flying'de görünür.
+  const landingNav = make('div', 'hud-landing-nav hud-no-click');
+  landingNav.setAttribute('aria-hidden', 'true');
+  const landingNavLabel = make('span', 'hud-landing-nav-label', TEXT.landingLabel);
+  const landingNavVal = make('span', 'hud-landing-nav-val');
+  landingNav.append(landingNavLabel, landingNavVal);
+  landingNav.hidden = true;
 
   const cameraLabel = make('div', 'hud-camera hud-no-click', TEXT.cameraChase);
   cameraLabel.setAttribute('aria-hidden', 'true');
@@ -215,7 +228,7 @@ export function createHud(root: HTMLElement): HudHandle {
   resultCard.append(resultTitle, crashReasonEl, resultStats, make('p', 'hud-card-hint', TEXT.resultHint));
 
   root.append(
-    compass, thermalNav, cameraLabel, cameraTransition, fpsLabel, statsPanel, speedPanel, altPanel,
+    compass, thermalNav, landingNav, cameraLabel, cameraTransition, fpsLabel, statsPanel, speedPanel, altPanel,
     varioPanel, warnings, touchBadge, helpCard, pauseCard, resultCard,
   );
 
@@ -238,6 +251,7 @@ export function createHud(root: HTMLElement): HudHandle {
   let helpOpen = true;
   let speedColor = '';
   let varioColor = '';
+  let landingColor = '';
   let lastThermalArrowDeg: number | null = null;
 
   function setHelp(open: boolean): void {
@@ -340,6 +354,35 @@ export function createHud(root: HTMLElement): HudHandle {
       );
     }
 
+    // Meydan yaklaşması: ova merkezine (0,0) ters süzülüş erişimi; yalnızca flying'de.
+    setHidden(landingNav, !flying);
+    if (flying) {
+      const distM = Math.hypot(state.pos.x, state.pos.z);
+      const aglM = Math.max(0, state.pos.y - state.groundY);
+      const vh = state.velocity * Math.cos((state.gammaDeg * Math.PI) / 180);
+      const reachM = state.varioAero < -0.1 ? (aglM * vh) / Math.abs(state.varioAero) : Number.POSITIVE_INFINITY;
+      let statusText: string;
+      let nextLandingColor: string;
+      if (distM < 1) {
+        statusText = TEXT.landingOk;
+        nextLandingColor = 'good';
+      } else {
+        const ratio = reachM / distM;
+        statusText = ratio > 1.25 ? TEXT.landingHigh : ratio < 0.8 ? TEXT.landingLow : TEXT.landingOk;
+        nextLandingColor = statusText === TEXT.landingOk ? 'good' : 'warn';
+      }
+      if (nextLandingColor !== landingColor) {
+        landingColor = nextLandingColor;
+        landingNav.classList.toggle('is-good', landingColor === 'good');
+        landingNav.classList.toggle('is-warn', landingColor === 'warn');
+      }
+      const distText =
+        distM < 1000
+          ? `${intFmt.format(Math.round(distM))} ${TEXT.altitudeUnit}`
+          : `${oneFmt.format(distM / 1000)} ${TEXT.distanceUnit}`;
+      setText(landingNavVal, `${distText} · ${statusText}`);
+    }
+
     // Uyarılar.
     setHidden(stallBanner, !(state.stalled && flying));
     setHidden(boundaryBanner, !state.outOfBounds);
@@ -393,11 +436,14 @@ export function createHud(root: HTMLElement): HudHandle {
     prevCameraMode = null;
     speedColor = '';
     varioColor = '';
+    landingColor = '';
     speedBig.classList.remove('is-warn', 'is-danger');
     varioBig.classList.remove('is-good', 'is-danger');
+    landingNav.classList.remove('is-good', 'is-warn');
     setHidden(pauseCard, true);
     setHidden(resultCard, true);
     setHidden(thermalNav, true);
+    setHidden(landingNav, true);
     lastThermalArrowDeg = null;
     setHidden(cameraTransition, true);
     textCache.clear();

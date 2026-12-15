@@ -164,6 +164,31 @@ html, body {
 .hud-thermal-nav-label { font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; font-size: 11px; }
 .hud-thermal-nav-val { color: var(--ink); font-weight: 700; }
 
+/* Meydan yaklaşması: termalin altı (top 148px). */
+.hud-landing-nav {
+  position: absolute;
+  top: 148px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--panel);
+  color: var(--muted);
+  border-bottom: 3px solid var(--good);
+  padding: 6px 16px;
+  font-family: var(--font-num);
+  font-size: 13px;
+  white-space: nowrap;
+  clip-path: polygon(10px 0, calc(100% - 10px) 0, 100% 100%, 0 100%);
+}
+.hud-landing-nav.is-good { border-bottom-color: var(--good); }
+.hud-landing-nav.is-warn { border-bottom-color: var(--accent); }
+.hud-landing-nav-label { font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; font-size: 11px; }
+.hud-landing-nav-val { color: var(--ink); font-weight: 700; }
+.hud-landing-nav.is-good .hud-landing-nav-val { color: var(--good); }
+.hud-landing-nav.is-warn .hud-landing-nav-val { color: var(--accent); }
+
 .hud-camera {
   position: absolute;
   top: 14px;
@@ -352,6 +377,7 @@ html, body {
   .hud-camera-transition { top: 74px; font-size: 11px; }
   .hud-warnings { top: 52px; }
   .hud-thermal-nav { top: 92px; font-size: 11px; padding: 5px 12px; }
+  .hud-landing-nav { top: 124px; font-size: 11px; padding: 5px 12px; }
   .hud-stall { font-size: 16px; }
   .hud-help-card {
     max-width: 78vw;

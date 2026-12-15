@@ -176,6 +176,25 @@ describe('test 5 — tutum işareti regresyonu', () => {
   });
 });
 
+describe('yer etkisi (ground effect)', () => {
+  it('flare: AGL 4 m, AGL 80 m\'ye göre 180 adımda belirgin daha az irtifa kaybeder', () => {
+    const flare: Input = { pitch: 0.7, roll: 0, yaw: 0 };
+    const run = (agl: number) => {
+      const s = createInitialState(flatEnv);
+      s.pos.y = agl;
+      return stepMany(s, flare, 180);
+    };
+    const low = run(4);
+    const high = run(80);
+    expect(low.mode).toBe('flying');
+    expect(high.mode).toBe('flying');
+    // Ölçülen kayıplar: alçak ≈1,575 m, yüksek ≈2,079 m (fark ≈0,505 m); marj 0,3 m.
+    // Sürekli çekme pitch hızı (45°/s) γ yanıtını aştığı için stall'a girer; fark yine de
+    // nominal Cl'den hesaplanan indüklenmiş sürüklemede görülür (GE çarpanı Cl'e dokunmaz).
+    expect(4 - low.pos.y).toBeLessThan(80 - high.pos.y - 0.3);
+  });
+});
+
 describe('test 6 — termal (gerçek THERMALS)', () => {
   const first = THERMALS[0]!;
 
@@ -263,6 +282,7 @@ describe('test 7 — zemin geçişleri (classifyTouchdown)', () => {
     const crashed = (reason: string) => ({ mode: 'crashed', reason }) as const;
     const mild = { pitchDeg: 6, rollDeg: 0, varioTotal: -1.0 };
     expect(directCase(mild, 0)).toEqual(landed);
+    expect(directCase({ ...mild, varioTotal: -1.8 }, 0)).toEqual(landed);
     expect(directCase({ ...mild, varioTotal: -2.2 }, 0)).toEqual(crashed('Sert iniş'));
     expect(directCase({ ...mild, varioTotal: -3.5 }, 0)).toEqual(crashed('Çok sert iniş'));
     expect(directCase({ ...mild, rollDeg: 20 }, 0)).toEqual(crashed('Yatışla temas'));
@@ -270,12 +290,12 @@ describe('test 7 — zemin geçişleri (classifyTouchdown)', () => {
     expect(directCase(mild, 20)).toEqual(crashed('Eğimli zemine iniş'));
     // Çoklu ihlal: tek sebep, eğim en yüksek öncelikli.
     expect(directCase({ pitchDeg: -12, rollDeg: 20, varioTotal: -3.5 }, 20)).toEqual(crashed('Eğimli zemine iniş'));
-    // Sınırlar kapsayıcıdır: pitch=-8, roll=±12, slope=15, varioTotal=-1.5 landed; -3.0 çok sert.
+    // Sınırlar kapsayıcıdır: pitch=-8, roll=±12, slope=15, varioTotal=-2.0 landed; -3.0 çok sert.
     expect(directCase({ ...mild, pitchDeg: -8 }, 0)).toEqual(landed);
     expect(directCase({ ...mild, rollDeg: 12 }, 0)).toEqual(landed);
     expect(directCase({ ...mild, rollDeg: -12 }, 0)).toEqual(landed);
     expect(directCase(mild, 15)).toEqual(landed);
-    expect(directCase({ ...mild, varioTotal: -1.5 }, 0)).toEqual(landed);
+    expect(directCase({ ...mild, varioTotal: -2.0 }, 0)).toEqual(landed);
     expect(directCase({ ...mild, varioTotal: -3.0 }, 0)).toEqual(crashed('Çok sert iniş'));
   });
 
@@ -296,6 +316,11 @@ describe('test 7 — zemin geçişleri (classifyTouchdown)', () => {
     expect(ok.pos.y).toBe(CONFIG.contactOffsetM);
     expect(ok.crashReason).toBeNull();
     expect(ok.thermalLift).toBe(0);
+
+    const firmOk = nearGround(1.8);
+    stepFlight(firmOk, NEUTRAL, DT, flatEnv);
+    expect(firmOk.mode).toBe('landed');
+    expect(firmOk.crashReason).toBeNull();
 
     const firm = nearGround(2.2);
     stepFlight(firm, NEUTRAL, DT, flatEnv);
@@ -335,7 +360,18 @@ describe('test 7 — zemin geçişleri (classifyTouchdown)', () => {
 });
 
 describe('test 8 — iniş yuvarlanması', () => {
-  it('hız ve vario söner, pitch/roll 0\'a döner, istatistikler ve açı/heading donar', () => {
+  function landedState(velocity: number, headingDeg: number): FlightState {
+    const s = createInitialState(flatEnv);
+    s.mode = 'landed';
+    s.velocity = velocity;
+    s.headingDeg = headingDeg;
+    s.pos.y = CONFIG.contactOffsetM;
+    s.pitchDeg = CONFIG.trimPitchDeg;
+    s.rollDeg = 0;
+    return s;
+  }
+
+  it('hız ve vario söner, pitch/roll 0\'a döner, istatistikler donar (fren+yönlendirme girdileri aktif)', () => {
     const s = createInitialState(flatEnv);
     s.pos.y = CONFIG.contactOffsetM + 0.01;
     s.velocity = 25;
@@ -363,14 +399,16 @@ describe('test 8 — iniş yuvarlanması', () => {
     expect(s.velocity).toBeGreaterThan(0);
     expect(s.pitchDeg).toBe(0);
     expect(s.rollDeg).toBe(0);
-    expect(s.headingDeg).toBe(frozen.headingDeg);
+    // adverse: pitch=1 fren (τ=0,25), net yönlendirme roll·25+yaw·12 = −13°/s → heading azalır.
+    expect(headingDeltaDeg(frozen.headingDeg, s.headingDeg)).toBeLessThan(-2);
     expect(s.gammaDeg).toBe(frozen.gammaDeg);
     expect(s.aoaDeg).toBe(frozen.aoaDeg);
     expect(s.stalled).toBe(frozen.stalled);
     expect(s.flightTimeS).toBe(frozen.flightTimeS);
     expect(s.distanceM).toBe(frozen.distanceM);
     expect(s.maxAltM).toBe(frozen.maxAltM);
-    expect(s.pos.x).toBeCloseTo(0, 1);
+    expect(s.pos.x).toBeLessThan(0);
+    expect(s.pos.x).toBeGreaterThan(-2);
     expect(s.pos.z).toBeLessThan(0);
     expect(s.pos.y).toBe(CONFIG.contactOffsetM);
     expect(s.groundY).toBe(0);
@@ -384,6 +422,23 @@ describe('test 8 — iniş yuvarlanması', () => {
     expect(s.pos.y).toBe(CONFIG.contactOffsetM);
     expect(s.flightTimeS).toBe(frozen.flightTimeS);
     expect(s.distanceM).toBe(frozen.distanceM);
+  });
+
+  it('yuvarlanma freni: pitch=1, 2 s sonunda hızı frensiz duruma göre belirgin düşürür', () => {
+    const braked = landedState(20, 0);
+    const free = landedState(20, 0);
+    stepMany(braked, { pitch: 1, roll: 0, yaw: 0 }, 120);
+    stepMany(free, NEUTRAL, 120);
+    expect(braked.velocity).toBe(0); // 20·exp(−2/0,25) < 0,1 durma eşiği
+    expect(braked.velocity).toBeLessThan(free.velocity - 0.5);
+    expect(free.velocity).toBeGreaterThan(0); // 20·exp(−2/0,7) ≈ 1,14
+  });
+
+  it('yuvarlanma yönlendirme: roll=1 heading\'i 2 s içinde belirgin artırır (sarma dahil)', () => {
+    const s = landedState(20, 350);
+    stepMany(s, { pitch: 0, roll: 1, yaw: 0 }, 120);
+    // Ölçülen artış ≈21,0° (350° başlangıcıyla sarma dahil); marj 15°.
+    expect(headingDeltaDeg(350, s.headingDeg)).toBeGreaterThan(15);
   });
 });
 

@@ -2320,6 +2320,47 @@ export function createWorld(container: HTMLElement): WorldHandle {
   blobShadow.position.set(0, groundAtOrigin + 0.4, 0);
   scene.add(blobShadow);
 
+  // İniş hedefi: ova merkezinde (0,0) halkalar + eşik barları; tek grup, bir kez kurulur.
+  const landingTarget = new THREE.Group();
+  landingTarget.position.set(0, groundAtOrigin + 0.25, 0);
+  landingTarget.matrixAutoUpdate = false;
+  landingTarget.updateMatrix();
+  const landingRing = (innerR: number, outerR: number, opacity: number): THREE.Mesh => {
+    const geo = new THREE.RingGeometry(innerR, outerR, 64);
+    geo.rotateX(-Math.PI / 2);
+    const mesh = new THREE.Mesh(
+      geo,
+      new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity, depthWrite: false }),
+    );
+    mesh.renderOrder = 2;
+    mesh.matrixAutoUpdate = false;
+    mesh.updateMatrix();
+    return mesh;
+  };
+  landingTarget.add(landingRing(130, 148, 0.55), landingRing(52, 62, 0.7));
+  const landingCenterGeo = new THREE.CircleGeometry(7, 32);
+  landingCenterGeo.rotateX(-Math.PI / 2);
+  const landingCenter = new THREE.Mesh(
+    landingCenterGeo,
+    new THREE.MeshBasicMaterial({ color: 0xff6b1a, transparent: true, opacity: 0.85, depthWrite: false }),
+  );
+  landingCenter.renderOrder = 2;
+  landingCenter.matrixAutoUpdate = false;
+  landingCenter.updateMatrix();
+  landingTarget.add(landingCenter);
+  for (const barZ of [-95, 95]) {
+    const bar = new THREE.Mesh(
+      new THREE.BoxGeometry(26, 0.15, 3.5),
+      new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.7, depthWrite: false }),
+    );
+    bar.position.set(0, 0, barZ);
+    bar.renderOrder = 2;
+    bar.matrixAutoUpdate = false;
+    bar.updateMatrix();
+    landingTarget.add(bar);
+  }
+  scene.add(landingTarget);
+
   let gliderRig = buildGlider(); // pivot referansları syncGlider tarafından sürülür; reset'te yenilenir
   gliderRig.group.position.set(0, groundAtOrigin + 1, 0);
   scene.add(gliderRig.group);

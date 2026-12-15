@@ -182,6 +182,7 @@ crashReason:  string | null   yalnızca 'crashed' modunda dolu (bölüm 5 zemin 
 | Hava yoğunluğu ρ | 1.225 kg/m³ | İrtifa düzeltmesi yok (MVP) |
 | Cd0 | 0.011 | Sıfır kaldırma sürüklemesi |
 | k | 0.02 | İndüklenmiş sürükleme: Cd += k·Cl² |
+| Ground effect | `groundEffectHeightM` 12 m, `groundEffectDragMin` 0.45 | `kEff = k·(0.45 + 0.55·clamp01(AGL/12))`; yalnızca indüklenmiş sürükleme ölçeklenir, Cl/L etkilenmez |
 | Cl eğimi | α başına 0.09 | Cl = clamp(0.09·α, −0.8, 1.4) |
 | **Trim açısı** | **+6°** | Nötr çubukta pitch hedefi; eller serbest süzülüş |
 | Pitch hedefi | `clamp(6° + input.pitch · 22°, −16°, +25°)` | Tam ileri −16°, tam geri +25° |
@@ -193,10 +194,12 @@ crashReason:  string | null   yalnızca 'crashed' modunda dolu (bölüm 5 zemin 
 | Stall etkileri | Cl ×0.5, pitch hızına −25°/s, kanat düşmesi ±12°/s | Kanat düşmesi işareti mevcut roll işaretine göre (roll = 0 → +) |
 | Uçuş yolu açısı γ | [−70°, +45°] | |
 | Hız v | [0, 75] m/s | Üstünde kırpılır; sürükleme normal dalışta dengeyi çok altında kurar |
-| İniş eşikleri | sink ≤ 1.5 m/s, \|roll\| ≤ 12°, pitch ≥ −8°, eğim ≤ 15° | Sink = −varioTotal |
+| İniş eşikleri | sink ≤ 2.0 m/s, \|roll\| ≤ 12°, pitch ≥ −8°, eğim ≤ 15° | Sink = −varioTotal |
 | Dünya sınırı | \|x\|, \|z\| ≤ 3900 m | 3600 m üstünde HUD uyarısı |
 | Termal tavanı | 1800 m AGL; toplam katkı ≤ 6 m/s | Üst zarf 1400–1800 m arasında söner; yatay falloff süper-gauss `exp(-(d/r)^4)` (bölüm 6) |
 | Yer yuvarlanması sönümü | τ = 0.7 s, v < 0.1 → 0 | Üstel sönüm; ~25 m'de durur |
+| Yuvarlanma freni | `rolloutBrakeTauS` 0.25 s | Pitch girdisi ≥ 0.5 ise τ = 0.25 s, değilse τ = 0.7 s (S/↓ çekmek = fren) |
+| Yuvarlanma yönlendirme | `rolloutSteerDegS` 25°/s, `rolloutYawDegS` 12°/s | `heading += (roll·25 + yaw·12)·clamp01(v/15)·dt`; [0, 360)'a sarılır |
 | Açısal sınırlar | pitch [−35°, +25°], roll [−70°, +70°], γ [−70°, +45°], α [−12°, +25°] (yalnızca Cl için) | Durum alanları her alt adımda kırpılır |
 
 Tüm bu değerler `CONFIG` nesnesindedir; ayar değişikliği tek yerden yapılır ve test aralıkları bölüm 11'dedir.
@@ -234,6 +237,9 @@ yuvarlanmayı işler (aşağıda).
 3. **Kuvvetler (C):** `ClNom = clamp(0.09 · aoa, −0.8, 1.4)`; kaldırma katsayısı `Cl = stalled ? 0.5·ClNom : ClNom`.
    Sürükleme nominal (stall öncesi) `ClNom`'dan hesaplanır — yarı Cl ile hesaplanan sürükleme test 2 eşiğini ıskalar (24,54 m/s, eşik 24,5).
    `q = 0.5 · ρ · v²`, `L = q·S·Cl`, `D = q·S·(Cd0 + k·ClNom²)`.
+   Yer etkisi bu adımın içinde bir çarpandır (sıra değişmez): kuvvetlerden önce `AGL = y − terrainAt(x, z).y`
+   (tek çağrı) ile `kEff = k·(groundEffectDragMin + (1 − groundEffectDragMin)·clamp01(AGL/groundEffectHeightM))`
+   hesaplanır ve `D`'de `k` yerine `kEff` kullanılır (AGL = 0'da çarpan 0.45, ≥ 12 m'de 1); `Cl` ve kaldırma etkilenmez.
 4. **Uçuş yolu açısı (D):** `γ += (L·cos(roll) − m·g·cos γ) / (m · max(v, 5)) · dt` (radyan); γ ∈ [−70°, +45°] kırpılır.
    Yatışta kaldırmanın dikey bileşeni azaldığı için dönüşte batma kendiliğinden artar; ayrı terim yoktur.
 5. **Hız (E):** `v += (−D/m − g·sin γ) · dt`; v ∈ [0, 75] m/s kırpılır.
@@ -254,19 +260,21 @@ Temas anında, o alt adımdaki değerlere göre tek karar fonksiyonu (`classifyT
 
 | Öncelik | Koşul | Sonuç |
 |---|---|---|
-| — | Dördü de sağlanıyor: eğim ≤ 15°, \|roll\| ≤ 12°, pitch ≥ −8°, varioTotal ≥ −1.5 m/s | `landed` (yumuşak iniş) |
+| — | Dördü de sağlanıyor: eğim ≤ 15°, \|roll\| ≤ 12°, pitch ≥ −8°, varioTotal ≥ −2.0 m/s | `landed` (yumuşak iniş) |
 | 1 | eğim > 15° | `crashed`: "Eğimli zemine iniş" |
 | 2 | \|roll\| > 12° | `crashed`: "Yatışla temas" |
 | 3 | pitch < −8° | `crashed`: "Burunla temas" |
 | 4 | varioTotal ≤ −3.0 m/s | `crashed`: "Çok sert iniş" |
-| 5 | kalan: −3.0 < varioTotal < −1.5 m/s | `crashed`: "Sert iniş" |
+| 5 | kalan: −3.0 < varioTotal < −2.0 m/s | `crashed`: "Sert iniş" |
 
 Öncelik sırası, birden çok koşul aynı anda ihlal edilirse hangi metnin yazılacağını belirler;
 `crashReason` durumda saklanır, HUD yalnızca okur. Temas alt adımında konum zemine oturtulur (`y = ground.y + 0.6`).
 
-- **İniş yuvarlanması** (`landed`): sonraki alt adımlarda hava kuvvetleri hesaplanmaz. `v *= exp(−dt/0.7)`
-  (v < 0.1 → 0), konum heading yönünde ilerler (`vh = v`), `y = terrainAt(x, z).y + 0.6`, pitch/roll 30°/s ile
-  0'a döner, girdiler yoksayılır. Her yuvarlanma alt adımında `varioAero` ve `varioTotal` 0'a yumuşatılır,
+- **İniş yuvarlanması** (`landed`): sonraki alt adımlarda hava kuvvetleri hesaplanmaz. `v *= exp(−dt/τ)`
+  (v < 0.1 → 0); τ, pitch girdisi ≥ 0.5 ise `rolloutBrakeTauS` (0.25 s), değilse 0.7 s (S/↓ çekmek fren).
+  Yönlendirme: `heading += (roll·rolloutSteerDegS + yaw·rolloutYawDegS)·clamp01(v/15)·dt`, [0, 360)'a sarılır;
+  konum heading yönünde ilerler (`vh = v`), `y = terrainAt(x, z).y + 0.6`, pitch/roll 30°/s ile 0'a döner
+  (girdiler pitch/roll sıfırlamayı etkilemez). Her yuvarlanma alt adımında `varioAero` ve `varioTotal` 0'a yumuşatılır,
   `thermalLift` 0 yazılır. İstatistikler temas anında donar. Yuvarlanma zemindeki eğimi takip etmez
   (görsel olarak düz kalır); en fazla ~25 m sürer, sınır kırpma yine uygulanır. HUD'da `landed`/`crashed` sonrası
   STALL, TERMAL ve süzülüş oranı gizlenir; yumuşatılmış vario 0'a söner.
@@ -323,6 +331,8 @@ bit-bit aynı olmalıdır (test 10).
   yanlarda korunur, kuzeyde (denizde) `smoothstep((z+3400)/900)` çarpanıyla söner.
 - **İniş ovası:** merkez (0,0) çevresinde yarıçap 150 m tam düz, 150–500 m arasında yumuşak geçiş.
   Düz değer, düzleştirme öncesi merkez yüksekliğidir. Ovanın köşe rengi açık kuru çimdir (iniş alanı görsel işareti).
+- **İniş hedefi görseli:** düz ovanın üstünde +0,25 m'de yalnızca görsel hedef (`terrainAt` ve fizik değişmez, fizik görmez):
+  iki beyaz halka (dış 130/148 m, iç 52/62 m), merkezde turuncu disk (r = 7 m) ve z = ±95 m'de iki eşik barı (26×0,15×3,5 m).
 - `terrainAt(x, z)`: ızgara dışı koordinat en yakın kenar hücresine kırpılır (NaN yok); üçgen interpolasyonlu yükseklik +
   sonlu farklarla (`±5 m`, aynı örnekleyiciyle) eğim `slopeDeg`. Fizik yalnızca bu arayüzü görür.
 - **Deniz:** ayrı `PlaneGeometry` (16×8 km, `rotateX(−π/2)`), merkez (0, 0,5, −7500): güney kenarı
@@ -581,6 +591,9 @@ Karar: pitch varsayılanı stick mantığındadır (çek = burun yukarı), nötr
   (`termale kerteriz − heading`, CSS `rotate`), yanında mesafe (m / km). En yakın termalin yarıçapı içindeyken
   ve `thermalLift > 0,3 m/s` ise mesafe yerine "Termalde +X,X m/s" yazar. Yalnızca `flying` modunda görünür;
   ekran merkezi boş kalır. HUD yalnızca gösterir, fizik kararı vermez (veri `THERMALS`'ten okunur).
+- **Meydan yaklaşma chip'i:** termal chip'inin altında; merkeze (0, 0) yatay mesafe + enerji durumu
+  (YÜKSEK / TAM / ALÇAK) gösterir. Yalnızca `flying` modunda görünür; HUD kararı fizikte değildir.
+  Erişim `reach = AGL × (vh / |varioAero|)`; oran `reach / mesafe`: > 1,25 YÜKSEK, < 0,8 ALÇAK, arası TAM.
 - **Uyarılar:** stall'da kırmızı "STALL" (yanıp sönme `prefers-reduced-motion` altında sabit),
   3600 m üstünde "BÖLGE SINIRI — geri dön".
 - **Kamera göstergesi:** mod geçişinde kısa süreli etiket ("Kamera: Takip" / "Kamera: Serbest") ve HUD köşesinde
@@ -667,10 +680,10 @@ Planör üçgen hesabı (yaklaşık, sayarak): gövde lathe 14 aralık × 20 seg
    %85'inden büyük kalır (süper-gauss plato); merkezde varioTotal > 0; toplam katkı 6 m/s'yi geçmez;
    AGL 10 m altında söner; `topAgl` üstünde sıfırdır. Ayrıca spawn termali çevresinde R = 140 m dairede
    (~25° bank hedefli roll girdisiyle, merkezleme oynayarak) 60 s'lik deterministik simülasyon ≥ 100 m kazanır.
-7. **Zemin geçişleri:** düz zeminde sink 1.0 m/s + düz kanat → `landed`; sink 2.2 → `crashed` + "Sert iniş";
+7. **Zemin geçişleri:** düz zeminde sink 1.0 m/s + düz kanat → `landed`; sink 1.8 → `landed`; sink 2.2 → `crashed` + "Sert iniş";
    sink 3.5 → "Çok sert iniş"; roll 20° → "Yatışla temas"; pitch −12° → "Burunla temas"; eğim 20° → "Eğimli zemine iniş".
    İki ihlal birlikteyken (örn. yatış + eğim) öncelik tablosuna göre tek sebep döner.
-8. **İniş yuvarlanması:** `landed` sonrası hız söner, girdiler konumu değiştirmez, istatistikler artmaz, pitch/roll sıfıra döner, uçak zemin + 0.6 m'de kalır.
+8. **İniş yuvarlanması:** `landed` sonrası hız söner (pitch ≥ 0.5 fren: τ = 0.25 s; değilse τ = 0.7 s), roll/yaw girdisi hıza bağlı olarak heading'i değiştirir, istatistikler artmaz, pitch/roll sıfıra döner, uçak zemin + 0.6 m'de kalır.
 9. **Sınır:** durum `x=3890`, heading doğu ile 60 adımda `x === 3900` ve `outOfBounds === true`; heading batıya çevrilip 120 adımda batıya hareketin sürdüğü, devam adımlarıyla (toplam ~900 adımda) `x < 3600` ve `outOfBounds === false` olduğu sınanır (120 adım ≈ 50 m yol alır, 300 m gerileme için yetmez); aynı sınır z için de sınanır.
 10. **Deterministik reset:** tohumlu LCG ile üretilmiş 300 adımlık girdi dizisi sonrası reset, `createInitialState(env)` ile bit-bit aynıdır;
     aynı girdi dizisi iki ayrı taze durumda aynı sonucu verir.

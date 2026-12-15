@@ -36,6 +36,8 @@ export const CONFIG = {
   gravity: 9.81,
   cd0: 0.011,
   inducedDragK: 0.02,
+  groundEffectHeightM: 12,
+  groundEffectDragMin: 0.45,
   clPerAoaDeg: 0.09,
   clMin: -0.8,
   clMax: 1.4,
@@ -63,7 +65,7 @@ export const CONFIG = {
   gammaMaxDeg: 45,
   velocityMinMs: 0,
   velocityMaxMs: 75,
-  landingMaxSinkMs: 1.5,
+  landingMaxSinkMs: 2.0,
   landingMaxRollDeg: 12,
   landingMinPitchDeg: -8,
   landingMaxSlopeDeg: 15,
@@ -75,6 +77,9 @@ export const CONFIG = {
   thermalEnvelopeFadeM: 400,
   thermalGroundFadeM: 10,
   rolloutTauS: 0.7,
+  rolloutBrakeTauS: 0.25,
+  rolloutSteerDegS: 25,
+  rolloutYawDegS: 12,
   rolloutStopSpeedMs: 0.1,
   rolloutLevelRateDegS: 30,
   contactOffsetM: 0.6,
@@ -139,10 +144,19 @@ export function stepFlight(state: FlightState, input: Input, dt: number, env: En
   if (!Number.isFinite(dt) || dt <= 0) return state;
   if (state.mode === 'paused' || state.mode === 'crashed') return state;
   if (state.mode === 'landed') {
-    // Yuvarlanma: hava kuvveti yok, girdiler yoksayılır; istatistikler donar.
-    const decay = Math.exp(-dt / CONFIG.rolloutTauS);
+    // Yuvarlanma: hava kuvveti yok; pitch fren, roll/yaw yönlendirme; istatistikler donar.
+    const pitchInput = sanitizeInput(input.pitch);
+    const rollInput = sanitizeInput(input.roll);
+    const yawInput = sanitizeInput(input.yaw);
+    const tau = pitchInput >= 0.5 ? CONFIG.rolloutBrakeTauS : CONFIG.rolloutTauS;
+    const decay = Math.exp(-dt / tau);
     state.velocity *= decay;
     if (state.velocity < CONFIG.rolloutStopSpeedMs) state.velocity = 0;
+    const steerDeltaDeg =
+      (rollInput * CONFIG.rolloutSteerDegS + yawInput * CONFIG.rolloutYawDegS) *
+      clamp(state.velocity / 15, 0, 1) *
+      dt;
+    state.headingDeg = (((state.headingDeg + steerDeltaDeg) % 360) + 360) % 360;
     const headingRad = state.headingDeg * DEG_TO_RAD;
     state.pos.x = clamp(state.pos.x + Math.sin(headingRad) * state.velocity * dt, -CONFIG.worldLimitM, CONFIG.worldLimitM);
     state.pos.z = clamp(state.pos.z - Math.cos(headingRad) * state.velocity * dt, -CONFIG.worldLimitM, CONFIG.worldLimitM);
@@ -195,12 +209,18 @@ export function stepFlight(state: FlightState, input: Input, dt: number, env: En
   }
 
   // 3. Kuvvetler. Stall lift'i yarıya indirir; sürükleme nominal Cl'den hesaplanır.
+  // Yer etkisi: AGL kuvvetlerden önce tek terrainAt çağrısıyla; yalnızca indüklenmiş sürükleme ölçeklenir, Cl/L etkilenmez.
+  const aglM = state.pos.y - env.terrainAt(state.pos.x, state.pos.z).y;
+  const kEff =
+    CONFIG.inducedDragK *
+    (CONFIG.groundEffectDragMin +
+      (1 - CONFIG.groundEffectDragMin) * clamp(aglM / CONFIG.groundEffectHeightM, 0, 1));
   const clNominal = clamp(CONFIG.clPerAoaDeg * aoaDeg, CONFIG.clMin, CONFIG.clMax);
   const cl = state.stalled ? clNominal * CONFIG.stalledClFactor : clNominal;
   const velocityBefore = state.velocity;
   const q = 0.5 * CONFIG.airDensity * velocityBefore * velocityBefore;
   const lift = q * CONFIG.wingAreaM2 * cl;
-  const drag = q * CONFIG.wingAreaM2 * (CONFIG.cd0 + CONFIG.inducedDragK * clNominal * clNominal);
+  const drag = q * CONFIG.wingAreaM2 * (CONFIG.cd0 + kEff * clNominal * clNominal);
   const rollRad = state.rollDeg * DEG_TO_RAD;
 
   // 4. Uçuş yolu açısı γ.
