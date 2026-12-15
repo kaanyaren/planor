@@ -31,6 +31,8 @@ const TEXT = {
   glideLabel: 'Süzülüş',
   compassLabel: 'Pusula',
   stall: 'STALL',
+  overspeed: 'AŞIRI HIZ',
+  brakeIndicator: 'HAVA FRENİ',
   boundary: 'BÖLGE SINIRI — geri dön',
   cameraChase: 'Kamera: Takip',
   cameraOrbit: 'Kamera: Serbest',
@@ -50,12 +52,13 @@ const TEXT = {
     ['P', 'Duraklat / devam'],
     ['C', 'Kamera modu'],
     ['M', 'Sesi aç/kapat'],
+    ['B', 'Hava freni aç/kapa'],
     ['H', 'Yardım kartı'],
     ['Fare sürükle', 'Bakış yönü'],
     ['Tekerlek', 'Kamera mesafesi'],
     ['Yerde S / A / D', 'Fren + yönlendirme'],
   ] as readonly (readonly [string, string])[],
-  helpGuide: 'Yaklaşma: hedef 80–90 km/h, sink < 2 m/s (son anda flare: S çek), kanatlar düz, iniş ovada. Yerde S fren yapar. Pusula altındaki termal oku en yakın termal kolonunu gösterir.',
+  helpGuide: 'Yaklaşma: hedef 80–90 km/h, sink < 2 m/s (son anda flare: S çek), kanatlar düz, iniş ovada. Yerde S fren yapar. Pusula altındaki termal oku en yakın termal kolonunu gösterir. B hava frenini açar; 216 km/h üstü kehribar, 252 km/h üstü AŞIRI HIZ uyarısı verir.',
   pauseTitle: 'Duraklatıldı',
   pauseHint: 'Devam etmek için P tuşuna basın',
   landedTitle: 'Yumuşak iniş',
@@ -156,11 +159,14 @@ export function createHud(root: HTMLElement): HudHandle {
   const speedPanel = make('div', 'hud-panel hud-speed hud-no-click');
   speedPanel.setAttribute('aria-hidden', 'true');
   const speedVal = make('span', 'hud-value-num');
+  const brakeChip = make('span', 'hud-brake-chip', TEXT.brakeIndicator);
+  brakeChip.hidden = true;
+  const speedBig = make('span', 'hud-value-big');
   speedPanel.append(
     make('span', 'hud-label', TEXT.speedLabel),
-    make('span', 'hud-value-big', undefined),
+    speedBig,
+    brakeChip,
   );
-  const speedBig = speedPanel.lastElementChild as HTMLElement;
   speedBig.append(speedVal, make('span', 'hud-unit', TEXT.speedUnit));
 
   const altPanel = make('div', 'hud-panel hud-alt hud-no-click');
@@ -201,9 +207,11 @@ export function createHud(root: HTMLElement): HudHandle {
   const warnings = make('div', 'hud-warnings hud-no-click');
   const stallBanner = make('div', 'hud-stall', TEXT.stall);
   stallBanner.hidden = true;
+  const overspeedBanner = make('div', 'hud-overspeed', TEXT.overspeed);
+  overspeedBanner.hidden = true;
   const boundaryBanner = make('div', 'hud-boundary', TEXT.boundary);
   boundaryBanner.hidden = true;
-  warnings.append(stallBanner, boundaryBanner);
+  warnings.append(stallBanner, overspeedBanner, boundaryBanner);
 
   const touchBadge = make('div', 'hud-touch-badge hud-no-click', TEXT.touchBadge);
   touchBadge.hidden = false; // Görünürlük CSS medya sorgusuyla denetlenir.
@@ -338,10 +346,10 @@ export function createHud(root: HTMLElement): HudHandle {
     // FPS: main ham kare aralığından yumuşatılmış değeri verir; HUD yalnız gösterir.
     setText(fpsLabel, `${Number.isFinite(fps) && fps > 0 ? Math.round(fps) : 0} ${TEXT.fpsUnit}`);
 
-    // Hız: km/h tam sayı; <75 kehribar, stall kırmızı (yalnızca flying; terminalde uyarı sınıfı yok).
+    // Hız: km/h tam sayı; <75 veya overspeed 1 kehribar, stall/overspeed 2 kırmızı (yalnızca flying).
     const kmh = state.velocity * 3.6;
     setText(speedVal, intFmt.format(Math.round(kmh)));
-    const nextSpeedColor = flying && state.stalled ? 'danger' : flying && kmh < SPEED_WARN_KMH ? 'warn' : '';
+    const nextSpeedColor = (flying && (state.stalled || state.overspeedLevel === 2)) ? 'danger' : (flying && (state.overspeedLevel === 1 || kmh < SPEED_WARN_KMH)) ? 'warn' : '';
     if (nextSpeedColor !== speedColor) {
       speedColor = nextSpeedColor;
       speedBig.classList.toggle('is-danger', speedColor === 'danger');
@@ -447,6 +455,8 @@ export function createHud(root: HTMLElement): HudHandle {
 
     // Uyarılar.
     setHidden(stallBanner, !(state.stalled && flying));
+    setHidden(overspeedBanner, !(flying && state.overspeedLevel === 2));
+    setHidden(brakeChip, !(flying && state.speedbrake));
     setHidden(boundaryBanner, !state.outOfBounds);
 
     // Kamera: kalıcı etiket her kare, geçiş etiketi değişimde 1,5 sn.
@@ -504,6 +514,8 @@ export function createHud(root: HTMLElement): HudHandle {
     landingNav.classList.remove('is-good', 'is-warn');
     setHidden(pauseCard, true);
     setHidden(resultCard, true);
+    setHidden(overspeedBanner, true);
+    setHidden(brakeChip, true);
     setHidden(thermalNav, true);
     setHidden(landingNav, true);
     lastThermalArrowDeg = null;

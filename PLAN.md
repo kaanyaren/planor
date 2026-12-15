@@ -201,6 +201,8 @@ crashReason:  string | null   yalnızca 'crashed' modunda dolu (bölüm 5 zemin 
 | Stall etkileri | Cl ×0.5, pitch hızına −25°/s, kanat düşmesi ±12°/s | Kanat düşmesi işareti mevcut roll işaretine göre (roll = 0 → +) |
 | Uçuş yolu açısı γ | [−70°, +45°] | |
 | Hız v | [0, 75] m/s | Üstünde kırpılır; sürükleme normal dalışta dengeyi çok altında kurar |
+| Hava freni `speedbrakeCd` | 0.05 | Ek sürükleme katsayısı; drag'e `speedbrakeCd · brake` terimiyle eklenir (brake girdisi [0, 1], alan yoksa 0), Cl etkilenmez |
+| Overspeed kademeleri | Uyarı ≥ 60 m/s, kritik ≥ 70 m/s; çıkışlar 56 / 66 m/s | Histerezisli kademe `nextOverspeedLevel` saf fonksiyonundan; 1 = uyarı, 2 = kritik |
 | İniş eşikleri | sink ≤ 2.0 m/s, \|roll\| ≤ 12°, pitch ≥ −8°, eğim ≤ 15° | Sink = −varioTotal |
 | Dünya sınırı | `worldLimitM` 30000 m; `worldWarnLimitM` 27000 m | \|x\|, \|z\| ≤ 30000 m konum kırpma; 27000 m üstünde HUD uyarısı. İlgili test aralıkları (test 9) aynı değişiklikte test dosyasıyla birlikte güncellenir |
 | Termal tavanı | 1800 m AGL; toplam katkı ≤ 6 m/s | Üst zarf 1400–1800 m arasında söner; yatay falloff süper-gauss `exp(-(d/r)^4)` (bölüm 6) |
@@ -221,6 +223,7 @@ Tüm bu değerler `CONFIG` nesnesindedir; ayar değişikliği tek yerden yapıl�
 | Tam burun yukarı (hedef +25°) | α > 15° → stall; çubuk geri çekili kaldıkça hız düşer, kurtuluş için çubuk ileri itilir |
 | Spawn termali merkezi (4,8 m/s) + nötr süzülüş | varioTotal ≈ +4,0 m/s |
 | Spawn termalinde ~25° yatışla daire (R ≈ 140 m, 60 s) | İrtifa kazancı ≥ 100 m (test 6; plato falloff sayesinde daire ortalaması merkezinkine yakındır) |
+| Tam fren + nötr çubuk (brake = 1) | v ≈ 21,4 m/s, sink ≈ 1,76 m/s (γ ≈ −4,7°) |
 
 Bu değerler bölüm 5'teki denklemlerden analitik olarak türetildi; kod bunlardan belirgin saparsa hata denklemlerdedir.
 
@@ -243,13 +246,14 @@ yuvarlanmayı işler (aşağıda).
    Stall çıktıktan sonra düşürme etkisi de kesilir.
 3. **Kuvvetler (C):** `ClNom = clamp(0.09 · aoa, −0.8, 1.4)`; kaldırma katsayısı `Cl = stalled ? 0.5·ClNom : ClNom`.
    Sürükleme nominal (stall öncesi) `ClNom`'dan hesaplanır — yarı Cl ile hesaplanan sürükleme test 2 eşiğini ıskalar (24,54 m/s, eşik 24,5).
-   `q = 0.5 · ρ · v²`, `L = q·S·Cl`, `D = q·S·(Cd0 + k·ClNom²)`.
+   `q = 0.5 · ρ · v²`, `L = q·S·Cl`, `D = q·S·(Cd0 + k·ClNom² + speedbrakeCd·brake)`; hava freni girdisi [0, 1] (alan yoksa 0),
+   `speedbrake` bayrağı (`brake > 0.5`) bu adımda yazılır; fren terimi Cl'i etkilemez.
    Yer etkisi bu adımın içinde bir çarpandır (sıra değişmez): kuvvetlerden önce `AGL = y − terrainAt(x, z).y`
    (tek çağrı) ile `kEff = k·(groundEffectDragMin + (1 − groundEffectDragMin)·clamp01(AGL/groundEffectHeightM))`
    hesaplanır ve `D`'de `k` yerine `kEff` kullanılır (AGL = 0'da çarpan 0.45, ≥ 12 m'de 1); `Cl` ve kaldırma etkilenmez.
 4. **Uçuş yolu açısı (D):** `γ += (L·cos(roll) − m·g·cos γ) / (m · max(v, 5)) · dt` (radyan); γ ∈ [−70°, +45°] kırpılır.
    Yatışta kaldırmanın dikey bileşeni azaldığı için dönüşte batma kendiliğinden artar; ayrı terim yoktur.
-5. **Hız (E):** `v += (−D/m − g·sin γ) · dt`; v ∈ [0, 75] m/s kırpılır.
+5. **Hız (E):** `v += (−D/m − g·sin γ) · dt`; v ∈ [0, 75] m/s kırpılır; kırpmadan hemen sonra `overspeedLevel = nextOverspeedLevel(overspeedLevel, v)` güncellenir (histerezisli kademe; landed yuvarlanmasında da hız sönümü sonrası aynı şekilde güncellenir).
 6. **Yön (F):** `ψ += (L·sin(roll) / (m · max(v,5) · max(cos γ, 0.3)) + input.yaw · 6°/s) · dt`; [0, 360)'a sarılır.
    Dümen yalnızca küçük katkıdır; ana dönüş yatıştan gelir.
 7. **Dikey hız ve termal (G):** `varioAero = v·sin γ`; `thermalLift = thermalLiftAt(pos, env)` (bölüm 6);
@@ -502,6 +506,7 @@ rig kurulur, flex yay durumu ve toz havuzu sıfırlanır. Çarpma sonuç kartı 
 | `R` | Uçuşu sıfırla (her modda çalışır) |
 | `P` | Duraklat / devam (yalnızca `flying` ↔ `paused`) |
 | `C` | Kamera modu: takip ↔ serbest yörünge |
+| `B` | Hava freni aç/kapa |
 | `H` | Yardım overlay'i aç/kapat |
 | `M` | Sesi aç/kapat — **yalnızca adım 10 (ses) uygulanırsa**; uygulanmazsa bu satır yardım metninden de silinir |
 | `Enter` / `Boşluk` | Giriş menüsünde uçuşu başlat (menü açıkken diğer tüm tuşlar yoksayılır) |
@@ -650,6 +655,10 @@ Planör üçgen hesabı (yaklaşık, sayarak): gövde lathe 14 aralık × 20 seg
 11. **Duraklatma:** `paused` modunda `stepFlight` durumu hiç değiştirmez; `togglePause` yalnızca `flying` ↔ `paused` geçirir,
     `landed`/`crashed` sırasında durumu değiştirmez.
 12. **NaN güvenliği:** v=0, γ=±70°, pitch ±35° uç koşullarında tüm alanlar sonlu sayı (kırpma bölenleri bu yüzden vardır).
+13. **Hava freni ve overspeed:** tam burun aşağıda (`pitch=−1`, 4 s) `brake=1` hızı frensizden 3 m/s'den belirgin düşük;
+    nötr çubukta 10 s sonunda frenli batış frensizden belirgin daha negatif. `brake` alanı olmayan girdi `brake:0` ile aynı hızı verir;
+    `brake: NaN` frensiz gibi davranır. `nextOverspeedLevel` sınırları: 0→59 = 0, 0→60 = 1, 1→59 = 1 (histerezis), 1→55 = 0,
+    1→70 = 2, 2→67 = 2, 2→65 = 1, 2→56 = 1, 2→55 = 0.
 
 Çalışma notları: test ortamı (`env`) düz zemin stub'ıdır (`terrainAt = () => ({ y: 0, slopeDeg: 0 })`);
 termal testleri gerçek `THERMALS` listesiyle yapılır; eğimli zemin testleri sabit eğim döndüren stub ile.
@@ -666,6 +675,7 @@ Testler `node` ortamında koşar (jsdom gerekmez), süreler adımla sabitlenir, 
 - Attribution: loading ekranındaki ve `meta.json`'daki kaynak metinleri eksiksiz ve günceldir (bölüm 6).
 - **Eller serbest:** hiçbir tuşa basmadan 10 s → hız ~90 km/h civarında kalır, batma ~0.75 m/s; planör dalışa girmiyor.
 - **İşaret kontrolü:** `D` → sağa yatış + sağa dönüş; `S` → burun yukarı; `A`/`W` tersleri. Yüzeyler doğru yönde kıpırdar.
+- **Hava freni:** `B` ile fren aç/kapa → hız düşer, batış artar, panel (hava freni) kalkar; hız 70 m/s üstünde "AŞIRI HIZ" banner'ı görünür.
 - **Klavye düzeni:** Türkçe F düzeninde de `W/A/S/D` fiziksel konumları aynı işi yapıyor (sistem düzeni değiştirilerek denenir).
 - Düz ve eğimi uygun zemine yumuşak iniş: yuvarlanma + istatistik overlay'i; sert iniş, çok sert iniş, yatışlı temas: doğru sebep metni.
 - Çarpışma kırılması: dağa/yamaç zemine çarpışta planör parçalara ayrılıp saçılır, toz bulutu çıkar, parçalar sekip yere oturur;

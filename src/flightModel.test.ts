@@ -4,6 +4,7 @@ import {
   THERMALS,
   classifyTouchdown,
   createInitialState,
+  nextOverspeedLevel,
   nextStalled,
   stepFlight,
   thermalLiftAt,
@@ -597,5 +598,51 @@ describe('test 12 — NaN güvenliği, girdi ve dt savunması', () => {
       expect(stepFlight(s, { pitch: 1, roll: 1, yaw: 1 }, dt, flatEnv)).toBe(s);
       expect(s).toEqual(before);
     }
+  });
+});
+
+describe('test 13 — hava freni ve overspeed', () => {
+  it('nextOverspeedLevel histerezis sınırları', () => {
+    expect(nextOverspeedLevel(0, 59)).toBe(0);
+    expect(nextOverspeedLevel(0, 60)).toBe(1);
+    expect(nextOverspeedLevel(1, 59)).toBe(1);
+    expect(nextOverspeedLevel(1, 55)).toBe(0);
+    expect(nextOverspeedLevel(1, 70)).toBe(2);
+    expect(nextOverspeedLevel(2, 67)).toBe(2);
+    expect(nextOverspeedLevel(2, 65)).toBe(1);
+    expect(nextOverspeedLevel(2, 56)).toBe(1);
+    expect(nextOverspeedLevel(2, 55)).toBe(0);
+  });
+
+  it('başlangıç durumu brakesiz ve overspeedsiz başlar', () => {
+    const s = createInitialState(flatEnv);
+    expect(s.speedbrake).toBe(false);
+    expect(s.overspeedLevel).toBe(0);
+  });
+
+  it('tam burun aşağıda fren hızı belirgin düşürür', () => {
+    const free = stepMany(createInitialState(flatEnv), { pitch: -1, roll: 0, yaw: 0 }, 240);
+    const braked = stepMany(createInitialState(flatEnv), { pitch: -1, roll: 0, yaw: 0, brake: 1 }, 240);
+    expect(braked.speedbrake).toBe(true);
+    expect(braked.velocity).toBeLessThan(free.velocity - 3);
+  });
+
+  it('nötr çubuk fren batışı belirgin artırır', () => {
+    const free = stepMany(createInitialState(flatEnv), NEUTRAL, 600);
+    const braked = stepMany(createInitialState(flatEnv), { pitch: 0, roll: 0, yaw: 0, brake: 1 }, 600);
+    expect(braked.varioAero).toBeLessThan(free.varioAero - 0.5);
+  });
+
+  it('brake alanı yoksa brake:0 ile birebir aynı hızı verir', () => {
+    const noBrakeField = stepMany(createInitialState(flatEnv), { pitch: -1, roll: 0, yaw: 0 }, 120);
+    const zeroBrake = stepMany(createInitialState(flatEnv), { pitch: -1, roll: 0, yaw: 0, brake: 0 }, 120);
+    expect(zeroBrake.velocity).toBe(noBrakeField.velocity);
+  });
+
+  it('brake: NaN brakesiz gibi davranır', () => {
+    const free = stepMany(createInitialState(flatEnv), { pitch: -1, roll: 0, yaw: 0 }, 120);
+    const nanBrake = stepMany(createInitialState(flatEnv), { pitch: -1, roll: 0, yaw: 0, brake: Number.NaN }, 120);
+    expect(nanBrake.velocity).toBe(free.velocity);
+    expect(nanBrake.speedbrake).toBe(false);
   });
 });

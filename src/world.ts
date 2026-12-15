@@ -1070,6 +1070,8 @@ interface GliderRig {
   elevatorPivot: THREE.Group;
   aileronLeftPivot: THREE.Group;
   aileronRightPivot: THREE.Group;
+  brakeLeftPivot: THREE.Group;
+  brakeRightPivot: THREE.Group;
   flexLeftPivot: THREE.Group;
   flexRightPivot: THREE.Group;
   rudderPivot: THREE.Group;
@@ -1218,7 +1220,13 @@ function buildGlider(): GliderRig {
 
   const makeWingHalf = (
     side: 1 | -1,
-  ): { wingGroup: THREE.Group; flexPivot: THREE.Group; aileronPivot: THREE.Group; innerRadius: number } => {
+  ): {
+    wingGroup: THREE.Group;
+    flexPivot: THREE.Group;
+    aileronPivot: THREE.Group;
+    brakePivot: THREE.Group;
+    innerRadius: number;
+  } => {
     const wingGroup = new THREE.Group();
     wingGroup.position.set(0, fuselageY + 0.3, -0.5);
     wingGroup.rotation.x = incidenceRad;
@@ -1252,6 +1260,23 @@ function buildGlider(): GliderRig {
       ),
     );
     wingGroup.add(flapPivot);
+
+    // Hava freni paneli: iç kanat üstünde ince kutu; menteşe ön kenarda (%30 kiriş
+    // civarı), panel +Z'ye (art kenara) uzanır — rotation.x negatif art kenarı
+    // kaldırır (elevator işaret sözleşmesi). Pivot üst yüzeyden ~0,02 m yukarıda:
+    // y=0,07, span 1,5 m merkezde üst yüzey ~0,05 (0,5·t·kiriş, t~%12, kiriş~0,88).
+    const brakePanelSpanM = 1.6;
+    const brakePanelChordM = 0.5;
+    const brakePanelThicknessM = 0.04;
+    const brakePivot = new THREE.Group();
+    brakePivot.position.set(side * 1.5, 0.07, -0.1);
+    const brakePanel = new THREE.Mesh(
+      new THREE.BoxGeometry(brakePanelSpanM, brakePanelThicknessM, brakePanelChordM),
+      dark,
+    );
+    brakePanel.position.set(0, 0, brakePanelChordM / 2);
+    brakePivot.add(brakePanel);
+    wingGroup.add(brakePivot);
 
     // İç yarıçap flex eklenmeden ölçülür: kopan iç kanat yalnızca bu alt ağaçtır
     // (tüm yarı kanat Box3'ü dış parçayı da kapsardı).
@@ -1316,7 +1341,7 @@ function buildGlider(): GliderRig {
     );
     flexPivot.add(aileronPivot);
     wingGroup.add(flexPivot);
-    return { wingGroup, flexPivot, aileronPivot, innerRadius };
+    return { wingGroup, flexPivot, aileronPivot, brakePivot, innerRadius };
   };
   const rightWing = makeWingHalf(1);
   const leftWing = makeWingHalf(-1);
@@ -1473,6 +1498,8 @@ function buildGlider(): GliderRig {
     elevatorPivot,
     aileronLeftPivot: leftWing.aileronPivot,
     aileronRightPivot: rightWing.aileronPivot,
+    brakeLeftPivot: leftWing.brakePivot,
+    brakeRightPivot: rightWing.brakePivot,
     flexLeftPivot: leftWing.flexPivot,
     flexRightPivot: rightWing.flexPivot,
     rudderPivot,
@@ -1846,6 +1873,7 @@ export async function createWorld(container: HTMLElement, data: WorldData, onPro
   let smoothedPitchRad = 0;
   let smoothedRollRad = 0;
   let smoothedYawRad = 0;
+  let smoothedBrakeRad = 0;
 
   // Kanat esnekliği yay durumu (açı/hız derece biriminde; hedef ve kırpma PLAN.md §7).
   const flexLeft = { angleDeg: 0, velocityDegS: 0 };
@@ -2136,8 +2164,8 @@ export async function createWorld(container: HTMLElement, data: WorldData, onPro
       return;
     }
 
-    // Menteşe eksenleri: elevator/kanatçık geometrisi +Z'ye (art kenar) uzanır;
-    // rotation.x negatifse art kenar yukarı kalkar. Dümen +Z uzanımıyla
+    // Menteşe eksenleri: elevator/kanatçık/fren paneli geometrisi +Z'ye (art kenar)
+    // uzanır; rotation.x negatifse art kenar yukarı kalkar. Dümen +Z uzanımıyla
     // rotation.y pozitifte +X'e (sağa) sapar. Pivotlar bu eksenlerle kuruldu.
     const surfaceFactor =
       Number.isFinite(dt) && dt > 0 ? 1 - Math.exp(-dt / 0.08) : 0;
@@ -2145,10 +2173,14 @@ export async function createWorld(container: HTMLElement, data: WorldData, onPro
     smoothedPitchRad += (clampControlInput(input.pitch) * surfaceMaxRad - smoothedPitchRad) * surfaceFactor;
     smoothedRollRad += (clampControlInput(input.roll) * surfaceMaxRad - smoothedRollRad) * surfaceFactor;
     smoothedYawRad += (clampControlInput(input.yaw) * surfaceMaxRad - smoothedYawRad) * surfaceFactor;
+    const brakeTargetRad = state.speedbrake ? THREE.MathUtils.degToRad(40) : 0;
+    smoothedBrakeRad += (brakeTargetRad - smoothedBrakeRad) * surfaceFactor;
     gliderRig.elevatorPivot.rotation.x = -smoothedPitchRad;
     gliderRig.aileronRightPivot.rotation.x = -smoothedRollRad;
     gliderRig.aileronLeftPivot.rotation.x = smoothedRollRad;
     gliderRig.rudderPivot.rotation.y = smoothedYawRad;
+    gliderRig.brakeLeftPivot.rotation.x = -smoothedBrakeRad;
+    gliderRig.brakeRightPivot.rotation.x = -smoothedBrakeRad;
 
     // Kanat esnekliği: yük faktörüyle simetrik bükülme + yatışla asimetrik fark (PLAN.md §7).
     // rotation.z = side * açı (pozitif açı = uç yukarı); aileronlar flex'in çocuğu, kendi rotation.x'i aynen.

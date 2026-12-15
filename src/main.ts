@@ -108,7 +108,7 @@ async function boot(): Promise<void> {
 
   // --- Giriş kapısı: menüdeyken fizik/HUD/ses başlamaz, kamera attract turundadır ---
   let started = false;
-  const ZERO_INPUT: Input = { pitch: 0, roll: 0, yaw: 0 };
+  const ZERO_INPUT: Input = { pitch: 0, roll: 0, yaw: 0, brake: 0 };
 
   // --- Kamera durumu ---
   let cameraMode: CameraMode = 'chase';
@@ -118,6 +118,8 @@ async function boot(): Promise<void> {
   let orbitAzimuthRad = 0;
   let orbitElevationRad = 0;
   let orbitDistM = CHASE_DEFAULT_DIST_M;
+  // Hava freni: B ile aç/kapa; analog çubuk girdisi değildir.
+  let speedbrakeOn = false;
 
   const camTarget = new THREE.Vector3();
   const gliderVec = new THREE.Vector3();
@@ -246,10 +248,11 @@ async function boot(): Promise<void> {
     if (INVERT_PITCH) pitch = -pitch;
     const roll = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0);
     const yaw = (keys.has('KeyE') ? 1 : 0) - (keys.has('KeyQ') ? 1 : 0);
-    return { pitch: clamp(pitch, -1, 1), roll: clamp(roll, -1, 1), yaw: clamp(yaw, -1, 1) };
+    return { pitch: clamp(pitch, -1, 1), roll: clamp(roll, -1, 1), yaw: clamp(yaw, -1, 1), brake: speedbrakeOn ? 1 : 0 };
   }
 
   function resetFlight(): void {
+    speedbrakeOn = false;
     state = createInitialState(env); // tuş kümesine dokunulmaz; basılı tuşlar canlı kalır
     hud.reset();
     snapCamera();
@@ -327,6 +330,7 @@ async function boot(): Promise<void> {
       if (before === 'paused' && state.mode === 'flying') lastTimeMs = performance.now();
     } else if (e.code === 'KeyC') toggleCameraMode();
     else if (e.code === 'KeyM') audio.toggleMute();
+    else if (e.code === 'KeyB') speedbrakeOn = !speedbrakeOn;
   }, { signal });
 
   window.addEventListener('keyup', (e: KeyboardEvent) => {

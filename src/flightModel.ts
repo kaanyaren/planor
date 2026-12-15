@@ -8,7 +8,7 @@ export interface Env {
   thermals: readonly Thermal[];
 }
 
-export interface Input { pitch: number; roll: number; yaw: number } // her alan [-1, 1]
+export interface Input { pitch: number; roll: number; yaw: number; brake?: number } // her alan [-1, 1]; brake [0, 1]
 
 export type Mode = 'flying' | 'paused' | 'landed' | 'crashed';
 
@@ -21,6 +21,8 @@ export interface FlightState {
   rollDeg: number; // [-70°, +70°]
   aoaDeg: number; // kırpılmış [-12°, +25°]
   stalled: boolean;
+  speedbrake: boolean;
+  overspeedLevel: 0 | 1 | 2;
   varioAero: number; thermalLift: number; varioTotal: number; // m/s
   groundY: number; // son alt adımın zemin kotu (m)
   flightTimeS: number; distanceM: number; maxAltM: number; // istatistikler
@@ -65,6 +67,11 @@ export const CONFIG = {
   gammaMaxDeg: 45,
   velocityMinMs: 0,
   velocityMaxMs: 75,
+  speedbrakeCd: 0.05,
+  overspeedWarnMs: 60,
+  overspeedExitMs: 56,
+  overspeedCritMs: 70,
+  overspeedCritExitMs: 66,
   landingMaxSinkMs: 2.0,
   landingMaxRollDeg: 12,
   landingMinPitchDeg: -8,
@@ -127,6 +134,8 @@ export function createInitialState(env: Env): FlightState {
     rollDeg: 0,
     aoaDeg: CONFIG.trimPitchDeg - CONFIG.spawnGammaDeg,
     stalled: false,
+    speedbrake: false,
+    overspeedLevel: 0,
     varioAero,
     thermalLift: 0,
     varioTotal: varioAero,
@@ -148,10 +157,13 @@ export function stepFlight(state: FlightState, input: Input, dt: number, env: En
     const pitchInput = sanitizeInput(input.pitch);
     const rollInput = sanitizeInput(input.roll);
     const yawInput = sanitizeInput(input.yaw);
+    const brakeInput = sanitizeInput(input.brake ?? 0);
+    state.speedbrake = brakeInput > 0.5;
     const tau = pitchInput >= 0.5 ? CONFIG.rolloutBrakeTauS : CONFIG.rolloutTauS;
     const decay = Math.exp(-dt / tau);
     state.velocity *= decay;
     if (state.velocity < CONFIG.rolloutStopSpeedMs) state.velocity = 0;
+    state.overspeedLevel = nextOverspeedLevel(state.overspeedLevel, state.velocity);
     const steerDeltaDeg =
       (rollInput * CONFIG.rolloutSteerDegS + yawInput * CONFIG.rolloutYawDegS) *
       clamp(state.velocity / 15, 0, 1) *
@@ -176,6 +188,7 @@ export function stepFlight(state: FlightState, input: Input, dt: number, env: En
   const pitchInput = sanitizeInput(input.pitch);
   const rollInput = sanitizeInput(input.roll);
   const yawInput = sanitizeInput(input.yaw);
+  const brakeInput = sanitizeInput(input.brake ?? 0);
 
   // 1. Tutum: hız sınırlı yaklaşım, sonra durum sınırları.
   const pitchTarget = clamp(
@@ -220,7 +233,8 @@ export function stepFlight(state: FlightState, input: Input, dt: number, env: En
   const velocityBefore = state.velocity;
   const q = 0.5 * CONFIG.airDensity * velocityBefore * velocityBefore;
   const lift = q * CONFIG.wingAreaM2 * cl;
-  const drag = q * CONFIG.wingAreaM2 * (CONFIG.cd0 + kEff * clNominal * clNominal);
+  const drag = q * CONFIG.wingAreaM2 * (CONFIG.cd0 + kEff * clNominal * clNominal + CONFIG.speedbrakeCd * brakeInput);
+  state.speedbrake = brakeInput > 0.5;
   const rollRad = state.rollDeg * DEG_TO_RAD;
 
   // 4. Uçuş yolu açısı γ.
@@ -239,6 +253,7 @@ export function stepFlight(state: FlightState, input: Input, dt: number, env: En
     CONFIG.velocityMinMs,
     CONFIG.velocityMaxMs,
   );
+  state.overspeedLevel = nextOverspeedLevel(state.overspeedLevel, state.velocity);
 
   // 6. Yön; heading [0, 360)'a sarılır.
   const turnRadS = (lift * Math.sin(rollRad)) /
@@ -292,6 +307,15 @@ export function nextStalled(stalled: boolean, aoaDeg: number, v: number): boolea
   if (aoaDeg > CONFIG.stallAoaDeg || v < CONFIG.stallSpeedMs) return true;
   if (aoaDeg <= CONFIG.stallExitAoaDeg && v >= CONFIG.stallExitSpeedMs) return false;
   return stalled;
+}
+
+// Histerezis: uyarı eşikte gidip gelmesin diye çıkışlar girişlerin 4 m/s altında.
+export function nextOverspeedLevel(prev: 0 | 1 | 2, v: number): 0 | 1 | 2 {
+  if (v >= CONFIG.overspeedCritMs) return 2;
+  if (prev === 2 && v >= CONFIG.overspeedCritExitMs) return 2;
+  if (v >= CONFIG.overspeedWarnMs) return 1;
+  if (prev >= 1 && v >= CONFIG.overspeedExitMs) return 1;
+  return 0;
 }
 
 export function classifyTouchdown(

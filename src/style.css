@@ -93,6 +93,19 @@ html, body {
 }
 .hud-vario-space { white-space: pre; }
 
+/* Hava freni açık göstergesi: hız paneli içinde satır altı chip. */
+.hud-brake-chip {
+  display: inline-block;
+  margin-top: 6px;
+  padding: 2px 10px;
+  background: var(--accent);
+  color: #111827;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  clip-path: polygon(6px 0, 100% 0, calc(100% - 6px) 100%, 0 100%);
+}
+
 .hud-thermal {
   display: inline-block;
   margin-top: 6px;
@@ -270,6 +283,19 @@ html, body {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.35; }
 }
+/* Overspeed kritik: stall bannerıyla aynı dil ve blink paylaşımı. */
+.hud-overspeed {
+  background: var(--panel);
+  color: var(--danger);
+  border: 2px solid var(--danger);
+  padding: 6px 22px;
+  font-weight: 900;
+  font-size: 20px;
+  letter-spacing: 0.22em;
+  font-style: italic;
+  clip-path: polygon(12px 0, calc(100% - 12px) 0, 100% 100%, 0 100%);
+  animation: hud-stall-blink 0.9s ease-in-out infinite;
+}
 .hud-boundary {
   background: var(--panel);
   color: var(--accent);
@@ -378,7 +404,7 @@ html, body {
   .hud-warnings { top: 52px; }
   .hud-thermal-nav { top: 92px; font-size: 11px; padding: 5px 12px; }
   .hud-landing-nav { top: 124px; font-size: 11px; padding: 5px 12px; }
-  .hud-stall { font-size: 16px; }
+  .hud-stall, .hud-overspeed { font-size: 16px; }
   .hud-help-card {
     max-width: 78vw;
     max-height: 38vh;
@@ -407,7 +433,7 @@ html, body {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .hud-stall { animation: none; }
+  .hud-stall, .hud-overspeed { animation: none; }
   #hud * { transition: none !important; }
 }
 
