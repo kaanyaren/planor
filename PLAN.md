@@ -413,8 +413,10 @@ fiziğe zaman/rastgele girmez. Silindir verisi `THERMALS` listesinden okunur; ve
 
 ### Gökyüzü, ışık, gölge
 
-- `scene.fog`: 6000–24000 m (6–24 km). Kamera `near = 0.5`, `far = 60000` (60 km).
-- Arka plan MVP'de düz renk + sis; degrade gökyüzü kubbesi isteğe bağlı cilada (adım 10).
+- `scene.fog`: 6000–24000 m (6–24 km). Kamera `near = 1`, `far = 40000` (40 km; sis 24 km'de bittiği ve
+  chunk'lar 30 km ötesinde çizilmediği için yeterli, oran derinlik hassasiyetini korur).
+- Arka plan MVP'de düz renk + sis; degrade gökyüzü kubbesi isteğe bağlı cilada (adım 10) — kubbe
+  `syncGlider`'da planör konumunu izler (origin-merkezli kubbe 9 km yarıçapında kamerayı dışarıda bırakıyordu).
 - HemisphereLight + tek DirectionalLight. **Gerçek zamanlı gölge haritası MVP'de yoktur** (karar: kapalı, opsiyonel değil).
 - **Blob gölge (dahil):** planörün yere düşen koyu lekesi — yarıçap ve opaklık AGL ile ölçeklenir
   (250 m üstünde görünmez), zemine +0,4 m, `depthWrite: false`, `renderOrder` arazi üstünde termal silindirlerin altında.

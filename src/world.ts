@@ -473,8 +473,8 @@ function buildChunkGeometry(entry: TerrainChunkEntry, segments: number): THREE.B
   for (let ix = segments - 1; ix >= 0; ix--) perimeter.push(segments * side + ix);
   for (let iz = segments - 1; iz >= 1; iz--) perimeter.push(iz * side);
 
-  const positions = new Float32Array((vertCount + perimeter.length) * 3);
-  const uvs = new Float32Array((vertCount + perimeter.length) * 2);
+  const positions = new Float32Array((vertCount + perimeter.length * 2) * 3);
+  const uvs = new Float32Array((vertCount + perimeter.length * 2) * 2);
   for (let iz = 0; iz <= segments; iz++) {
     const z = zMin + ((zMax - zMin) * iz) / segments;
     for (let ix = 0; ix <= segments; ix++) {
@@ -488,14 +488,24 @@ function buildChunkGeometry(entry: TerrainChunkEntry, segments: number): THREE.B
     }
   }
   // Skirt: çevre köşeleri 60 m aşağı kopyalanır; komşu chunk kot farkında çatlak kapanır.
+  // Üst köşeler yüzey köşelerinden ayrı kopyalanır: computeVertexNormals yüzey kenar
+  // normalini skirt yüzleriyle ortalamaz (LOD sınırında dikiş çizgisi/parıltı olmaz).
+  const skirtTop = vertCount;
+  const skirtBot = vertCount + perimeter.length;
   for (let k = 0; k < perimeter.length; k++) {
     const src = perimeter[k];
-    const dst = vertCount + k;
-    positions[dst * 3] = positions[src * 3];
-    positions[dst * 3 + 1] = positions[src * 3 + 1] - 60;
-    positions[dst * 3 + 2] = positions[src * 3 + 2];
-    uvs[dst * 2] = uvs[src * 2];
-    uvs[dst * 2 + 1] = uvs[src * 2 + 1];
+    const top = skirtTop + k;
+    const bot = skirtBot + k;
+    positions[top * 3] = positions[src * 3];
+    positions[top * 3 + 1] = positions[src * 3 + 1];
+    positions[top * 3 + 2] = positions[src * 3 + 2];
+    positions[bot * 3] = positions[src * 3];
+    positions[bot * 3 + 1] = positions[src * 3 + 1] - 60;
+    positions[bot * 3 + 2] = positions[src * 3 + 2];
+    uvs[top * 2] = uvs[src * 2];
+    uvs[top * 2 + 1] = uvs[src * 2 + 1];
+    uvs[bot * 2] = uvs[src * 2];
+    uvs[bot * 2 + 1] = uvs[src * 2 + 1];
   }
 
   const indices = new Uint32Array(segments * segments * 6 + perimeter.length * 6);
@@ -511,12 +521,12 @@ function buildChunkGeometry(entry: TerrainChunkEntry, segments: number): THREE.B
     }
   }
   for (let k = 0; k < perimeter.length; k++) {
-    const a = perimeter[k];
-    const b = perimeter[(k + 1) % perimeter.length];
-    const a2 = vertCount + k;
-    const b2 = vertCount + ((k + 1) % perimeter.length);
-    indices[p++] = a; indices[p++] = b; indices[p++] = a2;
-    indices[p++] = b; indices[p++] = b2; indices[p++] = a2;
+    const aTop = skirtTop + k;
+    const bTop = skirtTop + ((k + 1) % perimeter.length);
+    const aBot = skirtBot + k;
+    const bBot = skirtBot + ((k + 1) % perimeter.length);
+    indices[p++] = aTop; indices[p++] = bTop; indices[p++] = aBot;
+    indices[p++] = bTop; indices[p++] = bBot; indices[p++] = aBot;
   }
 
   const geometry = new THREE.BufferGeometry();
@@ -655,7 +665,7 @@ function createTerrainStreamer(
       dataUrl(`sat/14/${tx}/${ty}.jpg`),
       (tex) => {
         tex.colorSpace = THREE.SRGBColorSpace;
-        tex.anisotropy = Math.min(8, maxAnisotropy);
+        tex.anisotropy = maxAnisotropy;
         entry.tex = tex;
         entry.texState = 'loaded';
         if (entry.material) {
@@ -1698,7 +1708,7 @@ function buildShoreFoam(): THREE.Mesh {
   geometry.setIndex(new THREE.BufferAttribute(new Uint32Array(indices), 1));
   const mesh = new THREE.Mesh(
     geometry,
-    new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.5, depthWrite: false }),
+    new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.5, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
   );
   mesh.renderOrder = 1;
   mesh.matrixAutoUpdate = false;
@@ -1726,7 +1736,7 @@ export async function createWorld(container: HTMLElement, data: WorldData, onPro
   scene.background = new THREE.Color(HORIZON_COLOR_HEX);
   scene.fog = new THREE.Fog(HORIZON_COLOR_HEX, 6000, 24000);
 
-  const camera = new THREE.PerspectiveCamera(60, 16 / 9, 0.5, 60000);
+  const camera = new THREE.PerspectiveCamera(60, 16 / 9, 1, 40000); // near/far oranı küçük: uzak yüzeylerde z-fighting yok (PLAN.md §6)
   const groundAtOrigin = heightAt(0, 0);
   camera.position.set(18, groundAtOrigin + 12, 24);
   camera.lookAt(0, groundAtOrigin, 0);
@@ -1738,9 +1748,10 @@ export async function createWorld(container: HTMLElement, data: WorldData, onPro
   scene.add(sun);
   // Gerçek gölge haritası yok; gölge yalnızca blob lekesidir.
 
-  scene.add(buildSkyDome());
+  const skyDome = buildSkyDome();
+  scene.add(skyDome);
 
-  const maxAnisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  const maxAnisotropy = Math.min(16, renderer.capabilities.getMaxAnisotropy());
   const detailTexture = buildDetailTileTexture(maxAnisotropy);
   const terrainStreamer = createTerrainStreamer(scene, detailTexture, maxAnisotropy, data.meta);
   await terrainStreamer.buildInitial(onProgress);
@@ -1777,7 +1788,7 @@ export async function createWorld(container: HTMLElement, data: WorldData, onPro
   blobCtx.fillRect(0, 0, 128, 128);
   const blobShadow = new THREE.Mesh(
     blobGeometry,
-    new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(blobCanvas), transparent: true, opacity: 0.35, depthWrite: false }),
+    new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(blobCanvas), transparent: true, opacity: 0.35, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
   );
   blobShadow.renderOrder = 1;
   blobShadow.position.set(0, groundAtOrigin + 0.4, 0);
@@ -1793,7 +1804,7 @@ export async function createWorld(container: HTMLElement, data: WorldData, onPro
     geo.rotateX(-Math.PI / 2);
     const mesh = new THREE.Mesh(
       geo,
-      new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity, depthWrite: false }),
+      new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
     );
     mesh.renderOrder = 2;
     mesh.matrixAutoUpdate = false;
@@ -1805,7 +1816,7 @@ export async function createWorld(container: HTMLElement, data: WorldData, onPro
   landingCenterGeo.rotateX(-Math.PI / 2);
   const landingCenter = new THREE.Mesh(
     landingCenterGeo,
-    new THREE.MeshBasicMaterial({ color: 0xff6b1a, transparent: true, opacity: 0.85, depthWrite: false }),
+    new THREE.MeshBasicMaterial({ color: 0xff6b1a, transparent: true, opacity: 0.85, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
   );
   landingCenter.renderOrder = 2;
   landingCenter.matrixAutoUpdate = false;
@@ -2107,6 +2118,9 @@ export async function createWorld(container: HTMLElement, data: WorldData, onPro
       // flying→crashed geçişinde tek kez kırılma başlat (grup dönüşümü önce güncellendi).
       if (wasFlying && state.mode === 'crashed') startBreakup(state);
     }
+
+    // Kubbe planörü izler: origin-merkezli kubbe 9 km ötesinde kamerayı dışarıda bırakıyordu.
+    skyDome.position.set(state.pos.x, state.pos.y, state.pos.z);
 
     // Dekoratif bulutlar çok yavaş sürüklenir (sonlu/pozitif dt dışında 0).
     cloudGroup.rotation.y += (Number.isFinite(dt) && dt > 0 ? dt : 0) * 0.002;
