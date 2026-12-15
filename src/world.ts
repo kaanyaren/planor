@@ -387,7 +387,7 @@ function buildTerrainMesh(detailMap: THREE.Texture): THREE.Mesh {
 // --- Termal görselleri ---
 // İşaretler fog'u kapatır: silindir + kümülüs + spiral 2-3 km'den de seçilir (sis 2200-7500 m).
 
-const THERMAL_CYLINDER_OPACITY = 0.14;
+const THERMAL_CYLINDER_OPACITY = 0.10;
 const THERMAL_RING_OPACITY = 0.38;
 const THERMAL_RISE_COUNT = 14; // termal başına spiral yükselen puff sayısı
 const THERMAL_RISE_PERIOD_S = 22; // bir puff'ın tabandan tepeye yükselme süresi
@@ -429,13 +429,12 @@ function buildThermalVisuals(scene: THREE.Scene): (dt: number) => void {
     depthWrite: false,
     fog: false,
   });
-  const cloudMaterial = new THREE.MeshStandardMaterial({
+  // Düz beyaz (Basic): Standard alt yüzleri koyu gri yapıp "taş yığını" gösteriyordu.
+  const cloudMaterial = new THREE.MeshBasicMaterial({
     color: 0xffffff,
     transparent: true,
     opacity: 0.92,
     depthWrite: false,
-    roughness: 1,
-    metalness: 0,
     fog: false,
   });
   const cloudPuffs = new THREE.InstancedMesh(

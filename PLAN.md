@@ -370,7 +370,7 @@ thermalLiftAt(pos, env):                       // her kolonun topAgl = 1800
 ```
 
 Görsel: her kolon için açık silindir (`CylinderGeometry`, yarıçap = kolon yarıçapı; tabanı kolon yarıçapı içindeki
-en düşük zemin kotunun 5 m altı, üstü merkez zemini + 1800 m; sıcak tonlu, opaklık 0.14, `depthWrite: false`, çift yüz,
+en düşük zemin kotunun 5 m altı, üstü merkez zemini + 1800 m; sıcak tonlu, opaklık 0.10, `depthWrite: false`, çift yüz,
 `renderOrder` saydamların arkasında) + kolon kenar halkaları (tepede ve 600 m AGL'de `TorusGeometry`, opaklık 0.38)
 + tam kolon üstünde düzleştirilmiş beyaz kümülüs demeti (9 puff, termal tepesi bulut tabanı hissi, opaklık ~0.92)
 + kolon içinde spiral yükselen instanced puff dizisi (termal başına 14 puff, 22 s'lik döngüde 3 tur dönerken
