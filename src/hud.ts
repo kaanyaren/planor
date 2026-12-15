@@ -59,6 +59,7 @@ const TEXT = {
 
 const COMPASS_LETTERS = ['K', 'KD', 'D', 'GD', 'G', 'GB', 'B', 'KB'] as const;
 const VARIO_TAU_S = 0.25;
+const CRASHED_RESULT_DELAY_S = 2.2; // çarpma kartı kırılma önce izlensin diye gecikir; iniş kartı anında
 const CAMERA_TRANSITION_S = 1.5;
 const SPEED_WARN_KMH = 75;
 const THERMAL_LABEL_MIN = 0.3;
@@ -228,6 +229,7 @@ export function createHud(root: HTMLElement): HudHandle {
   }
 
   let varioBuf = 0;
+  let crashedResultT = 0;
   let prevCameraMode: CameraMode | null = null;
   let cameraTransitionT = 0;
   let helpOpen = true;
@@ -363,8 +365,12 @@ export function createHud(root: HTMLElement): HudHandle {
     setText(rMaxAltVal, maxAltText);
 
     // Kartlar: durumdan türetilir; yardım kartı kendi bayrağını korur.
+    // Çarpma kartı 1,4 s gecikmeli (dt akümülatörü); iniş kartı anında çıkar.
+    if (state.mode === 'crashed') crashedResultT += dtOk;
+    else if (state.mode === 'flying') crashedResultT = 0;
     setHidden(pauseCard, state.mode !== 'paused');
-    const showResult = state.mode === 'landed' || state.mode === 'crashed';
+    const showResult =
+      state.mode === 'landed' || (state.mode === 'crashed' && crashedResultT >= CRASHED_RESULT_DELAY_S);
     setHidden(resultCard, !showResult);
     if (showResult) {
       setText(resultTitle, state.mode === 'landed' ? TEXT.landedTitle : TEXT.crashedTitle);
@@ -376,6 +382,7 @@ export function createHud(root: HTMLElement): HudHandle {
 
   function reset(): void {
     varioBuf = 0;
+    crashedResultT = 0;
     cameraTransitionT = 0;
     prevCameraMode = null;
     speedColor = '';

@@ -462,6 +462,24 @@ Yay: yarı örtük Euler, `ω = 2π·1,1`, `ζ = 0,18`; `dt` sonlu/pozitif deği
 bükülme açısı [−10°, +18°] kırpılır. Atama sağda `deg(flexRight + 3°)`, solda `−deg(flexLeft + 3°)` (taban dış dihedral +3°; yay hedefleri aynı, toplam uç dihedral ~6,5°);
 kanatçık pivotları flex'in çocuğudur, kendi `rotation.x` atamaları aynen kalır.
 
+**Çarpışma kırılması (yalnızca görsel, `syncGlider`):** `flying→crashed` geçişinde tek kez tetiklenir; kopma kararı
+`flightModel.ts` içindeki `classifyTouchdown`'dadır, kırılma fiziği değiştirmez. Kırılabilir parçalar `buildGlider` dönüşündeki
+`breakParts` listesidir (gövde grubu, kanopi ara grubu, iç kanat grupları L/R, flex pivotları L/R — dış kanat+winglet+aileron
+alt ağaçlarıyla —, fin, stabilizatör, elevator/rudder pivotları, tekerlek grubu, kuyruk halkası, kök kaportası); her parçanın
+`radius` alanı build-time bir kez `Box3` küresinden ölçülür (iç kanatlarda flex eklenmeden önce), zemin teması yerleşiminde
+`groundLift` kullanılır (kanat/fin/stab/elevator/rudder 0,15; kanopi 0,25; gövde 0,32; tekerlek 0,18; halka/kaporta 0,2),
+`mass` saçılma faktörü ve `drag` sürükleme katsayısıdır. Şiddet `severity = clamp(0,5 + |varioTotal|·0,25 + velocity·0,008, 0,6, 1,8)`; temel hız
+heading/gamma/velocity'den (0° kuzey, x=sin, z=−cos) kurulur. Parçalar önce flex pivotları, sonra kanat grupları sırasıyla
+`scene.attach` ile sahneye taşınır; başlangıç hızı
+`temelHız·forwardFactor + radyal·(2+5·severity)·(0,7+mass·0,8)·rng(0,6–1,0) + yukarı·(0,8+1,8·severity)·(0,7+mass·0,5)`;
+burada `forwardFactor = clamp(1,05 − mass·0,45, 0,3, 0,95)` (ağır/küçük parçalar geride kalır), açısal hız tohumlu
+`mulberry32(20261218)` ile rasgele eksenlidir. Entegrasyon her karede: yerçekimi, `exp(−drag·dt)` sönümü,
+eksen etrafı küçük dönüş; zeminde sekiş (düşey ×−0,28, yatay ×0,55, açısal ×0,45) ve yavaşlayınca `settled`. Kırılmada merkezde
+ve gövdenin ilk sekişinde 6 puff toz bulutu çıkar (çarpışmada 14 puff; 20 kapasiteli sprite havuzu, canvas radyal gradyan
+doku, başlangıç ölçeği 2–4 m → ömür boyu 5–7 m, ömür 1,2–1,8 s, opaklık ilk %60 ~0,32 sonra 0'a iner). Kırılma aktifken grup/yüzey/flex atamaları atlanır, eski
+grup ve blob gölge gizlenir. `flying`'e dönüşte eski parçalar sahneden kaldırılır, yeni `buildGlider()`
+rig kurulur, flex yay durumu ve toz havuzu sıfırlanır. Çarpma sonuç kartı çarpışmadan 2,2 s sonra görünür (iniş kartı anında).
+
 Ölçek: gerçek planör yaklaşık 15 m kanat açıklığı (yarı kanat 7,5 m), gövde burun-kuyruk ~6,9 m. Sahne birimleri metredir.
 
 ## 8. Kontroller, girdi kenar durumları ve HUD
@@ -624,6 +642,8 @@ Testler `node` ortamında koşar (jsdom gerekmez), süreler adımla sabitlenir, 
 - **İşaret kontrolü:** `D` → sağa yatış + sağa dönüş; `S` → burun yukarı; `A`/`W` tersleri. Yüzeyler doğru yönde kıpırdar.
 - **Klavye düzeni:** Türkçe F düzeninde de `W/A/S/D` fiziksel konumları aynı işi yapıyor (sistem düzeni değiştirilerek denenir).
 - Yumuşak iniş ovasında iniş: yuvarlanma + istatistik overlay'i; sert iniş, çok sert iniş, yatışlı temas: doğru sebep metni.
+- Çarpışma kırılması: dağa/yamaç zemine çarpışta planör parçalara ayrılıp saçılır, toz bulutu çıkar, parçalar sekip yere oturur;
+  sonuç kartı ~2,2 s sonra görünür; `R` ile yeni uçuşta model bütün ve sapasağlam geri gelir.
 - Spawn termalinde ((0, −700) kuzeyi) yükselme; vario oku/yeşili ve "TERMAL" etiketi; süzülüş oranı termalde gizlenir.
   Spawn'dan kümülüs + spiral kolon + silindir halkaları seçilir; HUD termal oku spawn termalini (kuzey, ~0,7 km) gösterir.
 - Alçak geçişte kamera zemine girmez; blob gölge alçaldıkça büyüyüp koyulaşır.

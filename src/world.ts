@@ -558,6 +558,23 @@ function buildThermalVisuals(scene: THREE.Scene): (dt: number) => void {
 
 // --- Planör modeli (burnu -Z'ye bakar; hareket Wave 2B) ---
 
+interface BreakPart {
+  name: string;
+  obj: THREE.Object3D;
+  radius: number; // build-time Box3'ten yaklaşık yarıçap (bkz. buildGlider)
+  groundLift: number; // zemin temasında yerleşim yüksekliği (radius yerine; bkz. integrateDebris)
+  mass: number; // saçılma faktörü olarak kullanılır: küçük = büyük gövde az saçılır
+  drag: number;
+}
+
+interface DebrisPieceState {
+  part: BreakPart;
+  vel: THREE.Vector3;
+  axis: THREE.Vector3;
+  angVel: number; // rad/s, işaretli büyüklük axis yönünde
+  settled: boolean;
+}
+
 interface GliderRig {
   group: THREE.Group;
   elevatorPivot: THREE.Group;
@@ -566,6 +583,7 @@ interface GliderRig {
   flexLeftPivot: THREE.Group;
   flexRightPivot: THREE.Group;
   rudderPivot: THREE.Group;
+  breakParts: ReadonlyArray<BreakPart>;
 }
 
 function buildGlider(): GliderRig {
@@ -710,7 +728,7 @@ function buildGlider(): GliderRig {
 
   const makeWingHalf = (
     side: 1 | -1,
-  ): { wingGroup: THREE.Group; flexPivot: THREE.Group; aileronPivot: THREE.Group } => {
+  ): { wingGroup: THREE.Group; flexPivot: THREE.Group; aileronPivot: THREE.Group; innerRadius: number } => {
     const wingGroup = new THREE.Group();
     wingGroup.position.set(0, fuselageY + 0.3, -0.5);
     wingGroup.rotation.x = incidenceRad;
@@ -744,6 +762,10 @@ function buildGlider(): GliderRig {
       ),
     );
     wingGroup.add(flapPivot);
+
+    // İç yarıçap flex eklenmeden ölçülür: kopan iç kanat yalnızca bu alt ağaçtır
+    // (tüm yarı kanat Box3'ü dış parçayı da kapsardı).
+    const innerRadius = new THREE.Box3().setFromObject(wingGroup).getBoundingSphere(new THREE.Sphere()).radius;
 
     // Dış parça flex pivotunun çocuğu: 2,8→6,6 m ana loft + 6,6→7,62 m turuncu uç parçası.
     // Kiriş 0,80→0,62 (4,6)→0,47 (6,2)→0,38 (7,5)→0,16 (7,62), kalınlık %11→8, hilal leZ, uç washout -2°.
@@ -804,7 +826,7 @@ function buildGlider(): GliderRig {
     );
     flexPivot.add(aileronPivot);
     wingGroup.add(flexPivot);
-    return { wingGroup, flexPivot, aileronPivot };
+    return { wingGroup, flexPivot, aileronPivot, innerRadius };
   };
   const rightWing = makeWingHalf(1);
   const leftWing = makeWingHalf(-1);
@@ -922,6 +944,40 @@ function buildGlider(): GliderRig {
   antenna.rotation.x = THREE.MathUtils.degToRad(20);
   group.add(antenna);
 
+  // Kırılma parçaları: yarıçaplar build-time tek kez Box3 küresinden ölçülür.
+  // İç kanatlarda önceden ölçülmüş innerRadius kullanılır (flex çocuğu hariç).
+  group.updateMatrixWorld(true);
+  const breakPart = (
+    name: string,
+    obj: THREE.Object3D,
+    mass: number,
+    drag: number,
+    groundLift: number,
+    radius?: number,
+  ): BreakPart => ({
+    name,
+    obj,
+    radius: radius ?? new THREE.Box3().setFromObject(obj).getBoundingSphere(new THREE.Sphere()).radius,
+    groundLift,
+    mass,
+    drag,
+  });
+  const breakParts: ReadonlyArray<BreakPart> = [
+    breakPart('fuselage', fuselage, 0.35, 0.15, 0.32),
+    breakPart('canopy', canopyGroup, 1.2, 0.5, 0.25),
+    breakPart('wingInnerLeft', leftWing.wingGroup, 0.6, 0.6, 0.15, leftWing.innerRadius),
+    breakPart('wingInnerRight', rightWing.wingGroup, 0.6, 0.6, 0.15, rightWing.innerRadius),
+    breakPart('flexLeft', leftWing.flexPivot, 1.0, 0.9, 0.15),
+    breakPart('flexRight', rightWing.flexPivot, 1.0, 0.9, 0.15),
+    breakPart('fin', fin, 0.8, 0.6, 0.15),
+    breakPart('stabilizer', stabilizer, 1.1, 0.5, 0.15),
+    breakPart('elevator', elevatorPivot, 1.3, 0.7, 0.15),
+    breakPart('rudder', rudderPivot, 1.3, 0.7, 0.15),
+    breakPart('wheel', wheel, 1.4, 0.4, 0.18),
+    breakPart('tailRing', tailRing, 1.4, 0.4, 0.2),
+    breakPart('rootFairing', rootFairing, 1.2, 0.5, 0.2),
+  ];
+
   return {
     group,
     elevatorPivot,
@@ -930,6 +986,7 @@ function buildGlider(): GliderRig {
     flexLeftPivot: leftWing.flexPivot,
     flexRightPivot: rightWing.flexPivot,
     rudderPivot,
+    breakParts,
   };
 }
 
@@ -1238,7 +1295,7 @@ export function createWorld(container: HTMLElement): WorldHandle {
   blobShadow.position.set(0, groundAtOrigin + 0.4, 0);
   scene.add(blobShadow);
 
-  const gliderRig = buildGlider(); // pivot referansları syncGlider tarafından sürülür
+  let gliderRig = buildGlider(); // pivot referansları syncGlider tarafından sürülür; reset'te yenilenir
   gliderRig.group.position.set(0, groundAtOrigin + 1, 0);
   scene.add(gliderRig.group);
 
@@ -1272,20 +1329,261 @@ export function createWorld(container: HTMLElement): WorldHandle {
     }
   }
 
-  function syncGlider(state: FlightState, input: Input, dt: number): void {
-    gliderRig.group.position.set(state.pos.x, state.pos.y, state.pos.z);
+  // --- Çarpışma kırılması (yalnızca görsel; karar flightModel classifyTouchdown'da, PLAN.md §7) ---
+  let debrisActive = false;
+  let prevMode: FlightState['mode'] | null = null;
+  let debrisPieces: DebrisPieceState[] = [];
+  let fuselageBounced = false;
+  let debrisRng: (() => number) | null = null;
+  const debrisTmpCenter = new THREE.Vector3();
+  const debrisTmpRadial = new THREE.Vector3();
+  const debrisTmpQuat = new THREE.Quaternion();
 
-    // Euler işaret tablosu PLAN.md §7 ile birebir (grup rotation.order 'YXZ').
+  // Toz havuzu: 20 sprite, halka imleçle yazılır; her sprite kendi SpriteMaterial
+  // klonuna sahiptir (opaklık ayrı). Doku, dekoratif bulutlardaki gibi canvas radyal
+  // gradyandır ve build-time bir kez üretilir. Yaşam bitince sprite gizlenir.
+  const DUST_CAPACITY = 20;
+  const dustPos = new Float32Array(DUST_CAPACITY * 3);
+  const dustVel = new Float32Array(DUST_CAPACITY * 3);
+  const dustLife = new Float32Array(DUST_CAPACITY);
+  const dustMaxLife = new Float32Array(DUST_CAPACITY);
+  const dustSize = new Float32Array(DUST_CAPACITY);
+  let dustCursor = 0;
+  const dustCanvas = document.createElement('canvas');
+  dustCanvas.width = 128;
+  dustCanvas.height = 128;
+  const dustCtx = dustCanvas.getContext('2d');
+  if (!dustCtx) throw new Error('Toz dokusu için 2D canvas bağlamı gerekli.');
+  const dustGradient = dustCtx.createRadialGradient(64, 64, 0, 64, 64, 64);
+  dustGradient.addColorStop(0, 'rgba(255, 255, 255, 0.9)');
+  dustGradient.addColorStop(0.45, 'rgba(255, 255, 255, 0.5)');
+  dustGradient.addColorStop(1, 'rgba(255, 255, 255, 0)');
+  dustCtx.fillStyle = dustGradient;
+  dustCtx.fillRect(0, 0, 128, 128);
+  const dustTexture = new THREE.CanvasTexture(dustCanvas);
+  dustTexture.colorSpace = THREE.SRGBColorSpace;
+  const dustBaseMaterial = new THREE.SpriteMaterial({
+    map: dustTexture,
+    color: 0xcbb79b,
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+    fog: true,
+  });
+  const dustSprites: THREE.Sprite[] = [];
+  const dustMaterials: THREE.SpriteMaterial[] = [];
+  for (let i = 0; i < DUST_CAPACITY; i++) {
+    const material = dustBaseMaterial.clone();
+    const sprite = new THREE.Sprite(material);
+    sprite.renderOrder = 4;
+    sprite.visible = false;
+    sprite.scale.setScalar(0);
+    scene.add(sprite);
+    dustSprites.push(sprite);
+    dustMaterials.push(material);
+  }
+
+  function hideDustSprite(index: number): void {
+    const sprite = dustSprites[index]!;
+    sprite.visible = false;
+    sprite.scale.setScalar(0);
+    dustMaterials[index]!.opacity = 0;
+  }
+
+  function hideDustPool(): void {
+    dustLife.fill(0);
+    for (let i = 0; i < DUST_CAPACITY; i++) hideDustSprite(i);
+  }
+  hideDustPool();
+
+  function spawnDust(count: number, cx: number, cy: number, cz: number, rng: () => number): void {
+    for (let n = 0; n < count; n++) {
+      const i = dustCursor;
+      dustCursor = (dustCursor + 1) % DUST_CAPACITY;
+      const angle = rng() * Math.PI * 2;
+      const outSpeed = 1 + rng() * 3.2;
+      const off = rng() * 1.5;
+      dustPos[i * 3] = cx + Math.cos(angle) * off;
+      dustPos[i * 3 + 1] = cy + 0.2 + rng() * 0.5;
+      dustPos[i * 3 + 2] = cz + Math.sin(angle) * off;
+      dustVel[i * 3] = Math.cos(angle) * outSpeed;
+      dustVel[i * 3 + 1] = 0.8 + rng() * 2.0;
+      dustVel[i * 3 + 2] = Math.sin(angle) * outSpeed;
+      dustMaxLife[i] = 1.2 + rng() * 0.6;
+      dustLife[i] = dustMaxLife[i]!;
+      dustSize[i] = 2 + rng() * 2;
+      const sprite = dustSprites[i]!;
+      sprite.position.set(dustPos[i * 3]!, dustPos[i * 3 + 1]!, dustPos[i * 3 + 2]!);
+      sprite.scale.set(dustSize[i]!, dustSize[i]!, 1);
+      sprite.visible = true;
+      dustMaterials[i]!.opacity = 0.32;
+    }
+  }
+
+  function updateDustPool(dustDt: number): void {
+    if (dustDt <= 0) return;
+    const damp = Math.exp(-1.2 * dustDt);
+    for (let i = 0; i < DUST_CAPACITY; i++) {
+      if (dustLife[i]! <= 0) continue;
+      dustLife[i] = dustLife[i]! - dustDt;
+      if (dustLife[i]! <= 0) {
+        dustLife[i] = 0;
+        hideDustSprite(i);
+        continue;
+      }
+      dustVel[i * 3] = dustVel[i * 3]! * damp;
+      dustVel[i * 3 + 1] = dustVel[i * 3 + 1]! * damp;
+      dustVel[i * 3 + 2] = dustVel[i * 3 + 2]! * damp;
+      dustPos[i * 3] = dustPos[i * 3]! + dustVel[i * 3]! * dustDt;
+      dustPos[i * 3 + 1] = dustPos[i * 3 + 1]! + dustVel[i * 3 + 1]! * dustDt;
+      dustPos[i * 3 + 2] = dustPos[i * 3 + 2]! + dustVel[i * 3 + 2]! * dustDt;
+      const remFrac = dustLife[i]! / dustMaxLife[i]!;
+      const ageFrac = 1 - remFrac;
+      const sprite = dustSprites[i]!;
+      sprite.position.set(dustPos[i * 3]!, dustPos[i * 3 + 1]!, dustPos[i * 3 + 2]!);
+      const scale = dustSize[i]! + 3 * ageFrac;
+      sprite.scale.set(scale, scale, 1);
+      dustMaterials[i]!.opacity = ageFrac <= 0.6 ? 0.32 : 0.32 * (remFrac / 0.4);
+    }
+  }
+
+  function startBreakup(state: FlightState): void {
+    debrisActive = true;
+    fuselageBounced = false;
+    const rng = mulberry32(20261218);
+    debrisRng = rng;
+    const sink = Math.abs(state.varioTotal);
+    const severity = THREE.MathUtils.clamp(0.5 + sink * 0.25 + state.velocity * 0.008, 0.6, 1.8);
     const headingRad = THREE.MathUtils.degToRad(state.headingDeg);
-    const pitchRad = THREE.MathUtils.degToRad(state.pitchDeg);
-    const rollRad = THREE.MathUtils.degToRad(state.rollDeg);
-    gliderRig.group.rotation.y = -headingRad;
-    gliderRig.group.rotation.x = pitchRad;
-    gliderRig.group.rotation.z = -rollRad;
+    const gammaRad = THREE.MathUtils.degToRad(state.gammaDeg);
+    const vh = state.velocity * Math.cos(gammaRad);
+    // Temel hız: heading 0° = kuzey, x = sin, z = −cos (fizik konum adımıyla aynı sözleşme).
+    const baseVel = new THREE.Vector3(
+      Math.sin(headingRad) * vh,
+      state.velocity * Math.sin(gammaRad),
+      -Math.cos(headingRad) * vh,
+    );
+    const forwardDir = baseVel.clone();
+    if (forwardDir.lengthSq() > 1e-6) forwardDir.normalize();
+    else forwardDir.set(0, 0, -1);
+    const center = new THREE.Vector3(state.pos.x, state.pos.y, state.pos.z);
+
+    // Sıra: önce flex pivotları, sonra iç kanat grupları (dünya dönüşümü attach ile korunur).
+    const parts = gliderRig.breakParts;
+    const flexParts = parts.filter((p) => p.name === 'flexLeft' || p.name === 'flexRight');
+    const wingParts = parts.filter((p) => p.name === 'wingInnerLeft' || p.name === 'wingInnerRight');
+    const restParts = parts.filter((p) => !flexParts.includes(p) && !wingParts.includes(p));
+    debrisPieces = [];
+    for (const part of [...flexParts, ...wingParts, ...restParts]) {
+      scene.attach(part.obj);
+      new THREE.Box3().setFromObject(part.obj).getCenter(debrisTmpCenter);
+      debrisTmpRadial.copy(debrisTmpCenter).sub(center);
+      if (debrisTmpRadial.length() < 0.35) debrisTmpRadial.set(0, 1, 0);
+      else debrisTmpRadial.normalize();
+      const massFactor = part.mass;
+      // İleri hız parçanın lightness'ına göre ayrılır: ağır/küçük parçalar geride kalır.
+      const forwardFactor = THREE.MathUtils.clamp(1.05 - part.mass * 0.45, 0.3, 0.95);
+      const radialSpeed = (2 + 5 * severity) * (0.7 + part.mass * 0.8) * (0.6 + rng() * 0.4);
+      const vel = baseVel
+        .clone()
+        .multiplyScalar(forwardFactor)
+        .addScaledVector(debrisTmpRadial, radialSpeed);
+      vel.y += (0.8 + 1.8 * severity) * (0.7 + part.mass * 0.5);
+      // Boyuna rasgele bileşen: parçalar uçuş yönünde ileri/geri kayarak ayrılır.
+      vel.addScaledVector(forwardDir, (rng() * 2 - 1) * (0.5 + 2 * severity));
+      const axis = new THREE.Vector3(rng() * 2 - 1, rng() * 2 - 1, rng() * 2 - 1);
+      if (axis.lengthSq() < 1e-6) axis.set(1, 0, 0);
+      else axis.normalize();
+      const isFlex = part.name === 'flexLeft' || part.name === 'flexRight';
+      const angVel = (2 + 5 * severity * rng()) * massFactor * (isFlex ? 1.8 : 1);
+      debrisPieces.push({ part, vel, axis, angVel, settled: false });
+    }
+    // Listede olmayan detaylar eski grupta asılı kalmasın diye grup gizlenir (parçalar sahnede).
+    gliderRig.group.visible = false;
+    spawnDust(14, center.x, center.y, center.z, rng);
+  }
+
+  function integrateDebris(rawDt: number): void {
+    const dt = Number.isFinite(rawDt) && rawDt > 0 ? Math.min(rawDt, 0.05) : 0;
+    if (dt <= 0) return;
+    for (const piece of debrisPieces) {
+      if (piece.settled) continue;
+      const { part, vel, axis } = piece;
+      vel.y -= CONFIG.gravity * dt;
+      vel.multiplyScalar(Math.exp(-part.drag * dt));
+      part.obj.position.addScaledVector(vel, dt);
+      if (piece.angVel !== 0) {
+        debrisTmpQuat.setFromAxisAngle(axis, piece.angVel * dt);
+        part.obj.quaternion.premultiply(debrisTmpQuat);
+      }
+      const pos = part.obj.position;
+      const groundY = heightAt(pos.x, pos.z);
+      if (pos.y - part.groundLift < groundY + 0.05) {
+        pos.y = groundY + part.groundLift * 0.8;
+        const falling = vel.y < 0;
+        if (falling) vel.y *= -0.28;
+        vel.x *= 0.55;
+        vel.z *= 0.55;
+        piece.angVel *= 0.45;
+        if (part.name === 'fuselage' && falling && !fuselageBounced) {
+          fuselageBounced = true;
+          spawnDust(6, pos.x, pos.y, pos.z, debrisRng ?? mulberry32(20261218));
+        }
+        if (vel.length() < 0.8 && Math.abs(piece.angVel) < 1.5) piece.settled = true;
+      }
+    }
+  }
+
+  function restoreGlider(): void {
+    for (const part of gliderRig.breakParts) scene.remove(part.obj);
+    scene.remove(gliderRig.group);
+    gliderRig = buildGlider();
+    scene.add(gliderRig.group);
+    flexLeft.angleDeg = 0;
+    flexLeft.velocityDegS = 0;
+    flexRight.angleDeg = 0;
+    flexRight.velocityDegS = 0;
+    debrisPieces = [];
+    debrisActive = false;
+    fuselageBounced = false;
+    debrisRng = null;
+    hideDustPool();
+  }
+
+  function syncGlider(state: FlightState, input: Input, dt: number): void {
+    // Reset: flying'e dönüşte kırık rig yeni buildGlider ile değişir (R, main'de state'i sıfırlar).
+    if (state.mode === 'flying' && debrisActive) restoreGlider();
+    const wasFlying = prevMode === 'flying';
+    prevMode = state.mode;
+
+    if (!debrisActive) {
+      gliderRig.group.position.set(state.pos.x, state.pos.y, state.pos.z);
+
+      // Euler işaret tablosu PLAN.md §7 ile birebir (grup rotation.order 'YXZ').
+      const headingRad = THREE.MathUtils.degToRad(state.headingDeg);
+      const pitchRad = THREE.MathUtils.degToRad(state.pitchDeg);
+      const rollRad = THREE.MathUtils.degToRad(state.rollDeg);
+      gliderRig.group.rotation.y = -headingRad;
+      gliderRig.group.rotation.x = pitchRad;
+      gliderRig.group.rotation.z = -rollRad;
+
+      // flying→crashed geçişinde tek kez kırılma başlat (grup dönüşümü önce güncellendi).
+      if (wasFlying && state.mode === 'crashed') startBreakup(state);
+    }
 
     // Dekoratif bulutlar çok yavaş sürüklenir (sonlu/pozitif dt dışında 0).
     cloudGroup.rotation.y += (Number.isFinite(dt) && dt > 0 ? dt : 0) * 0.002;
     updateThermalVisuals(dt);
+
+    // Toz yaşamı her sync'te aynı dt ile azalır (debris dalına bağlı değil; takılı puff olmasın).
+    updateDustPool(Number.isFinite(dt) && dt > 0 ? Math.min(dt, 0.05) : 0);
+
+    // Kırılma aktifken grup/yüzey/flex atamaları atlanır: parçalar debris quaternion'uyla yaşar.
+    if (debrisActive) {
+      integrateDebris(dt);
+      blobShadow.visible = false;
+      return;
+    }
 
     // Menteşe eksenleri: elevator/kanatçık geometrisi +Z'ye (art kenar) uzanır;
     // rotation.x negatifse art kenar yukarı kalkar. Dümen +Z uzanımıyla
