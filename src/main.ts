@@ -109,6 +109,16 @@ function boot(): void {
     return gliderVec.set(state.pos.x, state.pos.y, state.pos.z);
   }
 
+  // Dikey ekranda yatay görüş daralır: saklanan mesafe nominal kalır, konum hesabında etkin mesafe büyür (aspect 0.46'da ~1.5x, tavan 1.6x).
+  function distScale(): number {
+    const aspect = camera.aspect;
+    return aspect > 0 ? clamp(Math.sqrt(1 / aspect), 1, 1.6) : 1;
+  }
+
+  function effectiveDist(distM: number): number {
+    return distM * distScale();
+  }
+
   // Mevcut kamera konumundan serbest yörünge küresini türetir (C geçişinde sıçrama olmaz).
   function deriveOrbitFromCamera(): void {
     const dx = camera.position.x - state.pos.x;
@@ -116,7 +126,7 @@ function boot(): void {
     const dz = camera.position.z - state.pos.z;
     const len = Math.hypot(dx, dy, dz);
     if (len <= 0) return;
-    orbitDistM = clamp(len, ORBIT_MIN_DIST_M, ORBIT_MAX_DIST_M);
+    orbitDistM = clamp(len / distScale(), ORBIT_MIN_DIST_M, ORBIT_MAX_DIST_M); // Konum etkin mesafededir; saklanan nominale çevir (çift ölçekleme yok).
     orbitElevationRad = clamp(Math.asin(clamp(dy / len, -1, 1)), ORBIT_MIN_ELEV_RAD, ORBIT_MAX_ELEV_RAD);
     orbitAzimuthRad = Math.atan2(dx, dz);
   }
@@ -143,7 +153,7 @@ function boot(): void {
     // Taban azim -heading: offset -(sin h, -cos h) yönündedir (planörün arkası); atan2(x,z) tanımıyla tutarlı.
     const az = -headingRad;
     const el = Math.asin(CHASE_HEIGHT_M / chaseDistM);
-    spherePoint(gliderPosVec(), az, el, chaseDistM);
+    spherePoint(gliderPosVec(), az, el, effectiveDist(chaseDistM));
     clampAboveGround(camTarget);
     camera.position.copy(camTarget);
     clampAboveGround(camera.position);
@@ -161,13 +171,13 @@ function boot(): void {
       const az = -state.headingDeg * DEG_TO_RAD + dragYawOffsetRad;
       const baseEl = Math.asin(CHASE_HEIGHT_M / chaseDistM);
       const el = clamp(baseEl + dragPitchOffsetRad, ORBIT_MIN_ELEV_RAD, ORBIT_MAX_ELEV_RAD);
-      spherePoint(gliderPosVec(), az, el, chaseDistM);
+      spherePoint(gliderPosVec(), az, el, effectiveDist(chaseDistM));
       clampAboveGround(camTarget);
       const k = 1 - Math.exp(-dt / CHASE_TAU_S);
       camera.position.lerp(camTarget, k);
       clampAboveGround(camera.position);
     } else {
-      spherePoint(gliderPosVec(), orbitAzimuthRad, orbitElevationRad, orbitDistM);
+      spherePoint(gliderPosVec(), orbitAzimuthRad, orbitElevationRad, effectiveDist(orbitDistM));
       clampAboveGround(camTarget);
       camera.position.copy(camTarget);
     }

@@ -559,7 +559,7 @@ function buildSkyDome(): THREE.Mesh {
       void main() {
         vec3 dir = normalize(vDir);
         vec3 color = mix(horizonColor, zenithColor, pow(max(dir.y, 0.0), 0.6));
-        color += sunColor * pow(max(dot(dir, sunDirection), 0.0), 32.0);
+        color += sunColor * pow(max(dot(dir, sunDirection), 0.0), 90.0) * 0.45;
         gl_FragColor = vec4(color, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>

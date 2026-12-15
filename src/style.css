@@ -297,11 +297,12 @@ html, body {
 
 /* <640px: yazılar küçülür, ikincil satırlar (MSL, istatistik) gizlenir. */
 @media (max-width: 639px) {
-  .hud-panel { min-width: 0; padding: 8px 12px 9px 10px; }
-  .hud-value-big { font-size: 28px; }
+  .hud-panel { min-width: 0; padding: 7px 11px 8px 9px; }
+  .hud-value-big { font-size: 26px; }
   .hud-label { font-size: 9px; }
-  .hud-speed { top: 16%; }
-  .hud-alt { top: 16%; }
+  .hud-speed { top: 16%; left: 8px; }
+  .hud-alt { top: 16%; right: 8px; }
+  .hud-speed .hud-sub { font-size: 11px; }
   .hud-alt .hud-sub { display: none; }
   .hud-stats { display: none; }
   .hud-compass { font-size: 13px; padding: 5px 12px; }
@@ -309,10 +310,31 @@ html, body {
   .hud-camera-transition { top: 44px; font-size: 11px; }
   .hud-warnings { top: 52px; }
   .hud-stall { font-size: 16px; }
-  .hud-help-card { max-width: 78vw; font-size: 12px; bottom: 14px; left: 12px; }
-  .hud-vario { bottom: 14px; right: 12px; }
+  .hud-help-card {
+    max-width: 82vw;
+    max-height: 44vh;
+    overflow-y: auto;
+    font-size: 11px;
+    line-height: 1.35;
+    padding: 9px 14px 10px 12px;
+    bottom: 14px;
+    left: 12px;
+  }
+  .hud-help-card .hud-help-title { font-size: 13px; margin-bottom: 4px; }
+  .hud-help-card .hud-help-guide { font-size: 11px; line-height: 1.35; margin-top: 6px; }
+  .hud-help-card .hud-help-table td { padding: 0 6px 0 0; }
+  .hud-help-card kbd { font-size: 10px; padding: 0 4px; }
+  .hud-vario { bottom: 14px; right: 12px; z-index: 11; }
   .hud-glide-val { font-size: 15px; }
-  .hud-touch-badge { bottom: 14px; }
+  .hud-touch-badge {
+    top: 64px;
+    bottom: auto;
+    font-size: 12px;
+    padding: 6px 12px;
+    max-width: 92vw;
+    white-space: normal;
+    text-align: center;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
