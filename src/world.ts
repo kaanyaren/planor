@@ -570,6 +570,7 @@ interface GliderRig {
 
 function buildGlider(): GliderRig {
   const white = new THREE.MeshStandardMaterial({ color: 0xf5f5f2, roughness: 0.35, metalness: 0.1 });
+  const controlSurface = new THREE.MeshStandardMaterial({ color: 0xdfe3e6, roughness: 0.35, metalness: 0.1 });
   const dark = new THREE.MeshStandardMaterial({ color: 0x2b2f33, roughness: 0.7, metalness: 0.1 });
   const accent = new THREE.MeshStandardMaterial({ color: 0xff6b1a, roughness: 0.35, metalness: 0.1 });
   const canopyMaterial = new THREE.MeshStandardMaterial({
@@ -613,21 +614,25 @@ function buildGlider(): GliderRig {
   group.add(fuselage);
 
   // Kanopi: sfer kubbe, gövde üstünden ~0,2 m taşar; iki çerçeve halkası (±0,55 dz)
-  // ve içinde koyu başlık bloğu.
+  // ve içinde koyu başlık bloğu. Ara grup -1,60 merkezinde -6° eğilir: ön (-Z) aşağı
+  // inip burun hattına oturur, çerçeve/başlık aynı merkezden birlikte döner.
+  const canopyGroup = new THREE.Group();
+  canopyGroup.position.set(0, fuselageY + 0.4, -1.6);
+  canopyGroup.rotation.x = THREE.MathUtils.degToRad(-6);
   const canopy = new THREE.Mesh(new THREE.SphereGeometry(0.58, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2), canopyMaterial);
-  canopy.scale.set(0.8, 0.5, 1.6);
-  canopy.position.set(0, fuselageY + 0.42, -1.6);
-  group.add(canopy);
+  canopy.scale.set(0.58, 0.5, 1.6);
+  canopyGroup.add(canopy);
   for (const frameDz of [-0.55, 0.55]) {
     const frameFactor = Math.sqrt(Math.max(0, 1 - (frameDz / 0.928) ** 2));
-    const frame = new THREE.Mesh(new THREE.TorusGeometry(0.58 * 0.8 * frameFactor, 0.022, 5, 16), dark);
-    frame.scale.set(1, 0.5 / 0.8, 1);
-    frame.position.set(0, fuselageY + 0.42, -1.6 + frameDz);
-    group.add(frame);
+    const frame = new THREE.Mesh(new THREE.TorusGeometry(0.58 * 0.58 * frameFactor, 0.022, 5, 16), dark);
+    frame.scale.set(1, 0.5 / 0.58, 1);
+    frame.position.set(0, 0, frameDz);
+    canopyGroup.add(frame);
   }
-  const headBlock = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.24, 0.42), dark);
-  headBlock.position.set(0, fuselageY + 0.4, -0.95);
-  group.add(headBlock);
+  const headBlock = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.24, 0.42), dark);
+  headBlock.position.set(0, 0, 0.65);
+  canopyGroup.add(headBlock);
+  group.add(canopyGroup);
 
   // Kanat: iki yarı kanat, ~3° dihedral; sabit +6° trim hücumu (PLAN.md §7 notu):
   // +rotation.x, -Z'ye bakan ön kenarı yukarı kaldırır. Grup pitch'inden ayrı
@@ -735,13 +740,13 @@ function buildGlider(): GliderRig {
           { spanX: -side * 1.15, chord: 0.3, tRatio: 0.08, leZ: 0 },
           { spanX: side * 1.15, chord: 0.26, tRatio: 0.08, leZ: 0.03 },
         ]),
-        white,
+        controlSurface,
       ),
     );
     wingGroup.add(flapPivot);
 
-    // Dış parça flex pivotunun çocuğu: 2,8→6,6 m ana loft + 6,6→7,5 m turuncu uç parçası.
-    // Kiriş 0,80→0,62 (4,6)→0,47 (6,2)→0,38 (7,5), kalınlık %11→8, hilal leZ, uç washout -2°.
+    // Dış parça flex pivotunun çocuğu: 2,8→6,6 m ana loft + 6,6→7,62 m turuncu uç parçası.
+    // Kiriş 0,80→0,62 (4,6)→0,47 (6,2)→0,38 (7,5)→0,16 (7,62), kalınlık %11→8, hilal leZ, uç washout -2°.
     const flexPivot = new THREE.Group();
     flexPivot.position.set(side * innerSpanM, 0, 0);
     flexPivot.add(
@@ -760,6 +765,7 @@ function buildGlider(): GliderRig {
         loft([
           { spanX: at(3.8), chord: 0.442, tRatio: 0.085, leZ: 0.019, washDeg: -1.62 },
           { spanX: at(4.7), chord: 0.38, tRatio: 0.08, leZ: 0.05, washDeg: -2 },
+          { spanX: at(4.82), chord: 0.16, tRatio: 0.08, leZ: 0.16, washDeg: -2 },
         ]),
         accent,
       ),
@@ -793,7 +799,7 @@ function buildGlider(): GliderRig {
           { spanX: -side * 1.05, chord: 0.32, tRatio: 0.07, leZ: 0.07 },
           { spanX: side * 1.05, chord: 0.24, tRatio: 0.07, leZ: 0.05 },
         ]),
-        white,
+        controlSurface,
       ),
     );
     flexPivot.add(aileronPivot);
@@ -821,6 +827,13 @@ function buildGlider(): GliderRig {
   const fin = new THREE.Mesh(finGeometry, white);
   fin.position.set(0, fuselageY + 0.62 - 0.625, 2.88);
   group.add(fin);
+
+  // Fin tabanı filesi: basık uzun sfer, upsweep'li kuyruk üstüne gömülü; ön ucu
+  // dorsal hatta gömülerek birleşir, omuzları fin kalınlığından geniş kaporta yapar.
+  const finFillet = new THREE.Mesh(new THREE.SphereGeometry(0.35, 12, 8), white);
+  finFillet.scale.set(0.3, 0.5, 1.7);
+  finFillet.position.set(0, fuselageY + 0.25, 2.65);
+  group.add(finFillet);
 
   const finBand = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.15, 0.68), accent);
   finBand.position.set(0, fuselageY + 1.13, 2.94);
@@ -851,7 +864,7 @@ function buildGlider(): GliderRig {
         { spanX: 0, chord: 0.32, tRatio: 0.08, leZ: 0 },
         { spanX: 1.45, chord: 0.22, tRatio: 0.08, leZ: 0 },
       ]),
-      white,
+      controlSurface,
     ),
   );
   group.add(elevatorPivot);
@@ -865,7 +878,7 @@ function buildGlider(): GliderRig {
   ]);
   rudderGeometry.rotateZ(Math.PI / 2);
   rudderGeometry.translate(0, -0.44, 0);
-  rudderPivot.add(new THREE.Mesh(rudderGeometry, white));
+  rudderPivot.add(new THREE.Mesh(rudderGeometry, controlSurface));
   group.add(rudderPivot);
 
   // Ana tekerlek: torus lastik Ø0,35 + hub; alt kenar tam -0,60 m
