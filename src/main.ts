@@ -109,10 +109,10 @@ function boot(): void {
     return gliderVec.set(state.pos.x, state.pos.y, state.pos.z);
   }
 
-  // Dikey ekranda yatay görüş daralır: saklanan mesafe nominal kalır, konum hesabında etkin mesafe büyür (aspect 0.46'da ~1.5x, tavan 1.6x).
+  // Dikey ekranda yatay görüş daralır: saklanan mesafe nominal kalır, konum hesabında etkin mesafe büyür (aspect 0.462'de ~2.16x, tavan 2.2x).
   function distScale(): number {
     const aspect = camera.aspect;
-    return aspect > 0 ? clamp(Math.sqrt(1 / aspect), 1, 1.6) : 1;
+    return aspect > 0 ? clamp(1 / aspect, 1, 2.2) : 1;
   }
 
   function effectiveDist(distM: number): number {

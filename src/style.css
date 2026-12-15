@@ -311,8 +311,8 @@ html, body {
   .hud-warnings { top: 52px; }
   .hud-stall { font-size: 16px; }
   .hud-help-card {
-    max-width: 82vw;
-    max-height: 44vh;
+    max-width: 78vw;
+    max-height: 38vh;
     overflow-y: auto;
     font-size: 11px;
     line-height: 1.35;

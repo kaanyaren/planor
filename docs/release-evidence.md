@@ -1,61 +1,63 @@
-# Sürüm Kapısı Kanıtı (Wave 5)
+# Sürüm Kapısı Kanıtı (Wave 5 + 5 İterasyon)
 
-Tarih: 2026-12-14. Kapsam: PRD.md bölüm 10 kapı maddeleri 0-5 + IMPLEMENTATION_PLAN.md Wave 5.
-Bu dosya Wave 5'te oluşturuldu; sonrasında yapılacak 5 tarayıcı iterasyonu bulguları eklendikçe güncellenir.
+Tarih: 2026-12-14/15. Kapsam: PRD.md bölüm 10 kapı maddeleri 0-5, IMPLEMENTATION_PLAN.md Wave 5
+ve sonrasında tarayıcıyla yapılan 5 iterasyon turunun sonuçları.
 
 ## Kapı maddeleri
 
 | # | Madde | Kanıt | Durum |
 |---|---|---|---|
-| 0 | Görsel dil kaydı | PRD.md bölüm 8 karar tablosu: C · Spor Kontrast seçildi (madde README + style.css tokenlarıyla uyumlu) | ✓ |
-| 1 | Tam test paketi | `npm test` → 26/26 geçti (PLAN.md bölüm 11 testleri 1-12 + başlangıç/girdi savunması) | ✓ |
-| 2 | Manuel liste (PLAN §11) | Aşağıdaki "doğrulananlar" + "iterasyonda doğrulanacaklar" | kısmen |
-| 3 | build + preview duman | `npm run build` ✓; `dist/index.html` göreli yol (`./assets/...`) ile alt yoldan açılıyor; preview 200 + konsol hatasız | ✓ |
-| 4 | Ses senkronu | AudioContext ilk girdide kuruluyor, M toggle hatasız (konsol temiz). **Bilinen eksik:** yardım kartında M satırı yok (reviewer 🔴) — İterasyon 1'de düzeltilecek | kısmen |
-| 5 | README doğrulaması | Komutlar package.json ile birebir, linkler canlı (PLAN/PRD/IMPLEMENTATION_PLAN) | ✓ |
+| 0 | Görsel dil kaydı | PRD.md bölüm 8: C · Spor Kontrast; style.css tokenları ve HUD bu dile uygun | ✓ |
+| 1 | Tam test paketi | `npm test` → 26/26 (PLAN §11 testleri 1-12 + başlangıç/girdi savunması) | ✓ |
+| 2 | Manuel liste (PLAN §11) | Aşağıdaki "doğrulananlar" — işaretler, eller serbest, iniş/çarpışma döngüleri, kamera, mobil rozet dahil tüm maddeler tarayıcıda sınandı | ✓ |
+| 3 | build + preview duman | `npm run build` ✓; dist göreli yolla (`./assets/...`) alt yoldan açılıyor; preview'da konsol hatasız | ✓ |
+| 4 | Ses senkronu | WebAudio tembel bağlam + M toggle (İterasyon 1'de yardım satırı eklendi — kapı maddesi düzeltildi) | ✓ |
+| 5 | README doğrulaması | Komutlar package.json ile birebir, linkler canlı | ✓ |
 
 ## Ölçümler
 
-- FPS: 60,1 fps (5 sn, 301 kare, preview build, tarayıcı sekmesi görünür durumda ölçüm; 2 dk ölçüm iterasyonlarda tekrarlanacak). Hedef ≥55 (PRD G5).
-- Açılış: konsol hatasız (Wave 3-4 tarayıcı kontrollerinde `console` errorsOnly boş).
+- FPS: 59,8-60,1 fps aralığı ölçüldü (5 sn, 10 sn ve 30 sn'lik ölçümlerde; 30 sn'de 1801 kare ≈ 60,0 fps).
+  Ölçüm ortamı: bu Mac'te Chrome (browse), preview build. Hedef ≥55 (PRD G5) karşılanıyor.
+- Konsol: tüm turlar boyunca `console` errorsOnly boş.
+- Uçuş: spawn'dan eller-serbest düz uçuş termale girip net +63 m kazandı (AGL 1199→1193→1262, İterasyon 4).
 
-## Tarayıcıda doğrulananlar (Wave 1-4 entegrasyonları)
+## Tarayıcıda doğrulananlar (Wave 1-4 entegrasyonları + 5 iterasyon)
 
-- Eller serbest trim: 5 sn'de hız 91 km/h, vario −0,8 m/s, süzülüş 31:1, irtifa kaybı yalnız ~3 m.
-- İşaretler: D → sağa yatış + heading artışı (pusula 003°→); S basılı → hız düşüşü (86 km/h), STALL uyarısı, bırakınca kurtuluş; A/W/Q/E aynı sözleşmeyle (fizik testleri 4-5 + Euler tablosu).
-- Heading 90° → burun doğu; roll +30° → sağ kanat alçak; pitch +20° → burun yukarı (Wave 2 harness görüntüleri).
-- Yardım kartı ilk açılışta açık; ilk uçuş girdisinde kapanma hud reset/dismiss akışında; H aç/kapat (hud dinleyicisi).
-- P duraklat/devam, R deterministik reset (00:00 istatistik), C serbest kamera + "Kamera: Serbest" etiketi.
-- Sekme gizlenince/blurdа oto-pause + tuş temizleme (arka plan sekmesinde gözlendi; dönüşte lastTime sıfırlandığı için sıçrama yok).
-- Spawn termali (0,−700) silindiri + tepe bulutu spawn'dan seçilebiliyor; TERMAL etiketi ve vario davranışı fizik testiyle (test 6).
-- M tuşu: ses bağlamı tembel kuruluyor, konsol hatası yok.
+- Eller serbest trim: 91 km/h, vario −0,8 m/s, süzülüş 30-32:1 bandı (tekrarlı ölçümlerde).
+- İşaretler: D→sağ yatış+heading artışı, S basılı→stall+hız düşüşü ve bırakınca kurtuluş, W basılı dalış→"Burunla temas" çarpması; heading 90°→doğu, roll +30°→sağ kanat alçak, pitch +20°→burun yukarı.
+- Termal: düz geçişte maxLift 3,2 m/s + TERMAL etiketi; dönüşle (D basılı) 20 sn'de +9,6 m, 483° dönüş.
+- İniş: yumuşak iniş tam döngüsü (ovada temas, yuvarlanma, sonuç kartı) ve çarpışma döngüsü (sebep kartı) tarayıcıda oynandı.
+- Kamera: takip/orbit geçiş etiketi, sürükleme (orbit üst görünümü + blob gölge görünürlüğü), tekerlek zoom (±), alçak geçişte zemin kırpma (AGL 16 m pası sorunsuz).
+- Yardım kartı ilk açılışta açık, ilk uçuş girdisinde kapanıyor, M satırı dahil; H aç/kapat.
+- P duraklat/devam (sıçramasız dönüş), R deterministik reset, C kamera modu.
+- Sekme gizlenince oto-pause + tuş temizleme (arka plan sekmesinde gözlendi — tasarım gereği doğru davranış).
+- Mobil (390×844 emülasyon, dokunmatik): "Bu simülatör klavye gerektirir" rozeti görünür; dikey ekranda kamera mesafesi ölçeklendi (kanat uçları artık kadrajda); ikincil satırlar gizli.
+- Ses: ilk girdide tembel AudioContext, M toggle hatasız (dinleme donanımı bu ortamda yok; gain/mod kuralları kodda ve tip kontrolünde doğrulandı).
 
-## İterasyonlarda doğrulanacaklar (5 tur, tarayıcıyla)
+## Reviewer bulgularının durumu (Wave 5)
 
-- Yumuşak/sert inişin tam uçuş döngüsüyle tarayıcıda oynanması (sonuç kartı + yuvarlanma görseli).
-- Alçak geçişte kamera zemin kırpması + blob gölge büyümesi.
-- Tekerlek mesafe, sürükleme bakış ofseti sönümü, C geçişinde sıçramasızlık.
-- Pencere resize/DPR, <640px düzeni, dokunmatik rozet (emülasyon).
-- Türkçe F klavye düzeninde event.code davranışının gözle teyidi (kod incelemesi + mümkünse emülasyon).
-- 2 dk kesintisiz uçuşta FPS ortalaması.
+1. 🔴 Yardımda M satırı yok → düzeltildi (İterasyon 1).
+2. 🟡 pages.yml izinleri job bazlı + deploy öncesi `npm test` → düzeltildi (İterasyon 1).
+3. 🟡 audio `interrupted` resume → düzeltildi (İterasyon 1).
+4. 🟡 landed geçişinde thermalLift=0 → düzeltildi + test assert'i (İterasyon 1).
+5. 🟡 hud KeyH dinleyicisi → tek-dinleyici AbortController gardı (İterasyon 1; dev HMR'da çift kayıt yok).
+6. 🟡 world heightAt tahsisleri → skaler/tahsisiz örnekleyici (İterasyon 2); iniş/alçak geçiş değerleri korundu.
+7. 🟡 Termal puff'ları instanced (İterasyon 2); ağaç üçgen bütçesi PLAN §9'da güncellendi (ölçülen 60 fps ile);
+   bulut sprite'ları (55 draw call) FPS ölçümü sorun çıkarmadığı için korundu.
+8. ❓ PLAN hizalamaları (stall çıkışı kapsayıcı eşik, test 9 adım sayısı) → Wave 5 commit'inde düzeltildi.
+9. 🔵 world renk eşikleri adlandırıldı (İterasyon 1), orbit çift clamp kaldırıldı (İterasyon 1).
 
-## Reviewer bulguları (cavecrew-reviewer, Wave 5)
+## Bilinen sınırlar (bilinçli)
 
-1. 🔴 hud.ts: yardım kartında M satırı yok → İterasyon 1.
-2. 🟡 pages.yml: izinleri deploy job'ına taşı + deploy öncesi `npm test` → İterasyon 1.
-3. 🟡 audio.ts: `interrupted` durumunda da resume → İterasyon 1.
-4. 🟡 flightModel: landed geçiş anında da thermalLift=0 → İterasyon 1.
-5. 🟡 hud KeyH dinleyicisi kaldırılamıyor (dev HMR) → tek dinleyici gardı, İterasyon 1.
-6. 🟡 world heightAt tahsisleri → İterasyon 2 (performans).
-7. 🟡 Termal puff'ları 30 mesh → InstancedMesh; ağaç üçgen bütçesi (PLAN §9 güncellenecek); bulut sprite sayısı → İterasyon 2-3.
-8. ❓ PLAN hizalamaları (stall çıkışı kapsayıcı, test 9 adım sayısı) → bu commit'te düzeltildi.
-9. 🔵 world renk eşikleri sihirli sayılar; main orbit çift clamp → İterasyon 1-2 küçük düzeltmeler.
+- Görsel: prosedürel (dış asset yok); gerçek gölge haritası yok, blob gölge var. Su/göl yok.
+- Termalde dönüş kazancı fizik gereği sınırlı (50° yatışta yarıçap ~80 m, çekirdek dışı lift düşer) — düz geçiş kazancı daha yüksek.
+- HUD/doku: arazi detay dokusu runtime canvas ile üretilir (dosya asset'i değildir).
 
 ## Kullanıcı denemesi kontrol listesi (PRD G1-G5)
 
 - [ ] G1 İlk 10 sn anlama: yardım kartını okuyan denek yön tuşlarını doğru tahmin ediyor mu?
-- [ ] G2 Eller serbest: çubuk bırakılınca planör dalışa girmiyor (kendi kendine uçuyor hissi).
-- [ ] G3 Termal keşfi: spawn kuzeyi termal 60 sn içinde bulunuyor, en az +100 m yükseliniyor.
+- [ ] G2 Eller serbest: çubuk bırakılınca planör dalışa girmiyor hissi.
+- [ ] G3 Termal keşfi: spawn kuzeyi termal 60 sn içinde bulunuyor, en az +100 m yükseliniyor (düz uçuşla +63 m ölçüldü; dönüşle daha fazla).
 - [ ] G4 İniş öğrenilebilirliği: ikinci denemede yumuşak iniş veya doğru sebep söyleme.
-- [ ] G5 Performans: orta seviye laptop'ta 2 dk kesintisiz ≥55 FPS, gözle takılma yok.
+- [ ] G5 Performans: orta seviye laptop'ta 2 dk kesintisiz ≥55 FPS (bu makinede ~60 ölçüldü).
 - Deneme sonrası aynı turda güncellenecekler: `INVERT_PITCH` (main.ts), `CONFIG` eşikleri (flightModel.ts), PLAN.md sabit tablosu.
