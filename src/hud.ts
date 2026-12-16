@@ -1,7 +1,7 @@
 import { THERMALS } from './flightModel';
 import type { FlightState } from './flightModel';
 
-export type CameraMode = 'chase' | 'orbit';
+export type CameraMode = 'chase' | 'orbit' | 'cockpit';
 
 export interface HudHandle {
   update(state: FlightState, dt: number, cameraMode: CameraMode, fps: number): void; // vario yumuşatması dt ile; değişmeyen metni yazmaz
@@ -37,6 +37,7 @@ const TEXT = {
   boundary: 'BÖLGE SINIRI — geri dön',
   cameraChase: 'Kamera: Takip',
   cameraOrbit: 'Kamera: Serbest',
+  cameraCockpit: 'Kamera: Kokpit',
   fpsUnit: 'FPS',
   timeLabel: 'Süre',
   distanceLabel: 'Mesafe',
@@ -472,7 +473,7 @@ export function createHud(root: HTMLElement): HudHandle {
     setHidden(boundaryBanner, !state.outOfBounds);
 
     // Kamera: kalıcı etiket her kare, geçiş etiketi değişimde 1,5 sn.
-    const camText = cameraMode === 'chase' ? TEXT.cameraChase : TEXT.cameraOrbit;
+    const camText = cameraMode === 'chase' ? TEXT.cameraChase : cameraMode === 'orbit' ? TEXT.cameraOrbit : TEXT.cameraCockpit;
     setText(cameraLabel, camText);
     if (prevCameraMode === null) {
       prevCameraMode = cameraMode;

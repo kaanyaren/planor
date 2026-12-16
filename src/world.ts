@@ -46,7 +46,7 @@ export interface WorldHandle {
   scene: THREE.Scene;
   camera: THREE.PerspectiveCamera;
   terrainAt(x: number, z: number): { y: number; slopeDeg: number };
-  syncGlider(state: FlightState, input: Input, dt: number): void; // konum + YXZ euler + yüzeyler + blob gölge
+  syncGlider(state: FlightState, input: Input, dt: number, cockpitView?: boolean): void; // konum + YXZ euler + yüzeyler + blob gölge + kanopi (kokpitte gizli)
   setSize(width: number, height: number): void; // renderer + kamera oranı + DPR kırpma
 }
 
@@ -1151,6 +1151,7 @@ interface DebrisPieceState {
 
 interface GliderRig {
   group: THREE.Group;
+  canopy: THREE.Object3D;
   elevatorPivot: THREE.Group;
   aileronLeftPivot: THREE.Group;
   aileronRightPivot: THREE.Group;
@@ -1579,6 +1580,7 @@ function buildGlider(): GliderRig {
 
   return {
     group,
+    canopy: canopyGroup,
     elevatorPivot,
     aileronLeftPivot: leftWing.aileronPivot,
     aileronRightPivot: rightWing.aileronPivot,
@@ -2130,6 +2132,7 @@ export async function createWorld(container: HTMLElement, data: WorldData, onPro
     debrisPieces = [];
     for (const part of [...flexParts, ...wingParts, ...restParts]) {
       scene.attach(part.obj);
+      part.obj.visible = true; // kokpitte gizlenen kanopi enkazda görünsün
       new THREE.Box3().setFromObject(part.obj).getCenter(debrisTmpCenter);
       debrisTmpRadial.copy(debrisTmpCenter).sub(center);
       if (debrisTmpRadial.length() < 0.35) debrisTmpRadial.set(0, 1, 0);
@@ -2206,7 +2209,7 @@ export async function createWorld(container: HTMLElement, data: WorldData, onPro
 
   let streamTimerS = 0;
 
-  function syncGlider(state: FlightState, input: Input, dt: number): void {
+  function syncGlider(state: FlightState, input: Input, dt: number, cockpitView = false): void {
     // Arazi/bina chunk akışı: 0,3 sn'de bir, glider çevresi (bütçe streamer içinde).
     streamTimerS += Number.isFinite(dt) && dt > 0 ? dt : 0;
     if (streamTimerS >= CHUNK_UPDATE_INTERVAL_S) {
@@ -2215,6 +2218,8 @@ export async function createWorld(container: HTMLElement, data: WorldData, onPro
     }
     // Reset: flying'e dönüşte kırık rig yeni buildGlider ile değişir (R, main'de state'i sıfırlar).
     if (state.mode === 'flying' && debrisActive) restoreGlider();
+    // Kokpitte kubbe kamerayı kapatır; her çağrıda (restore sonrası dahil) uygula.
+    gliderRig.canopy.visible = !cockpitView || debrisActive; // enkazda kanopi görünür kalsın
     const wasFlying = prevMode === 'flying';
     prevMode = state.mode;
 

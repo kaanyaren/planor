@@ -506,7 +506,7 @@ rig kurulur, flex yay durumu ve toz havuzu sıfırlanır. Çarpma sonuç kartı 
 | `Q` / `E` | İstikamet dümeni (sol/sağ) |
 | `R` | Uçuşu sıfırla (her modda çalışır) |
 | `P` | Duraklat / devam (yalnızca `flying` ↔ `paused`) |
-| `C` | Kamera modu: takip ↔ serbest yörünge |
+| `C` | Kamera modu: takip ↔ serbest yörünge ↔ kokpit |
 | `B` | Hava freni aç/kapa |
 | `H` | Yardım overlay'i aç/kapat |
 | `M` | Sesi aç/kapat — **yalnızca adım 10 (ses) uygulanırsa**; uygulanmazsa bu satır yardım metninden de silinir |
@@ -592,6 +592,10 @@ Yaklaşma rehberi yardım metninde yazar: hedef hız 80–90 km/h, sink < 1.5 m/
 - **Serbest yörünge:** `C` ile geçişte küre koordinatları (azimut, yükseklik, mesafe) o anki kamera konumundan
   hesaplanır — mod geçişinde kamera sıçramaz. Yükseklik açısı [−10°, 80°], mesafe 5–60 m; aynı zemin kırpması uygulanır.
   Kütüphane yok, hesap `main.ts` içindedir.
+- **Kokpit:** `C` döngüsü takip → serbest yörünge → kokpit → takip…; kokpite geçiş anidir. Kamera pilot baş
+  konumundadır (glider-lokal `(0, 0.70, −1.15)`), tutumu planör tutumuyla aynı YXZ eşlemesini izler (§7);
+  kanopi gizlidir, burun ve kanatlar görünür. Fare sürükleme bakışı oynatır, bırakılınca bakış τ ≈ 0.4 s ile
+  öne döner; zemin +1.5 m kırpması kokpitte de geçerlidir.
 - **Duraklatma ve sonuç durumlarında** kamera fareyle döndürülebilir (fizik donmuş, kamera serbest); overlay kartı
   üzerindeki sürükleme kamerayı oynatmaz.
 - İnişte/çarpmada kamera son konumu yumuşakça izlemeyi sürdürür; overlay üstte belirir.
@@ -686,6 +690,10 @@ Testler `node` ortamında koşar (jsdom gerekmez), süreler adımla sabitlenir, 
 - Alçak geçişte kamera zemine girmez; blob gölge alçaldıkça büyüyüp koyulaşır.
 - Kıyı transepti: spawn'dan kuzeye gidince gerçek sahil şeridi ve Karadeniz sat dokusunda seçilir; güneye gidildikçe DEM yükselir. `terrainAt` değerleri HUD irtifası ve DEM ile uyumludur; DEM dışında (kuzey/güney kenarlarında) analitik yedek devreye girer, NaN/boşluk oluşmaz.
 - Tekerlek sayfayı kaydırmaz; sürükleme bırakılınca bakış merkeze döner; `C` ile kamera modu geçişinde sıçrama olmaz.
+- **Kokpit:** `C` ile kokpite geçiş anidir; burun ve kanatlar görünür, kanopi yoktur. Kokpitte sürükle-bakış çalışır,
+  bırakılınca bakış öne döner; kokpit → takip dönüşü yumuşaktır (sıçrama yok). Menüdeki attract kamerası kokpitten etkilenmez.
+- **Kokpit alçak geçiş/flare:** kamera zemin +1.5 m altına inmez.
+- **Kokpitte çarpışma:** kanopi, kokpitte gizlenmiş olsa da enkaz parçası olarak görünür.
 - Alt+Tab / sekme değişimi: tuş takılı kalmaz, oyun duraklatılır; dönüşte sıçrama olmaz; `landed`/`crashed` sırasında `P` bir şey yapmaz.
 - Pencere boyutu değişimi ve mobil görünümde "klavye gerektirir" rozeti (cihaz emülasyonu ile).
 - 2 dakika kesintisiz uçuşta kare düşüşü yok (performans sekmesi kabaca).
@@ -746,7 +754,7 @@ Her adım bitince: `npm run build` + ilgili testler koşulur; hata varsa adım k
 - Bulut blokları: termal tepesi kümelerinin gerçek kümülüs hissine genişletilmesi.
 - Hava freni (airbrake) girdisi ve sürükleme çarpanı.
 - Uçuş kaydı/tekrar oynatma (durum dizisini `localStorage`'a yaz).
-- İkinci biyom (deniz kıyısı), kokpit kamerası.
+- İkinci biyom (deniz kıyısı).
 
 Bu maddeler MVP'ye alınmaz; her biri ayrı plan adımıyla eklenir.
 

@@ -20,6 +20,8 @@ const CHASE_MIN_DIST_M = 8;
 const CHASE_MAX_DIST_M = 25;
 const CHASE_HEIGHT_M = 3;
 const CHASE_TAU_S = 0.15;
+const COCKPIT_HEAD_Y_M = 0.7; // pilot başı: kanopi içi, gövde ekseninde
+const COCKPIT_HEAD_Z_M = -1.15;
 const LOOK_AHEAD_M = 12;
 
 const ORBIT_MIN_DIST_M = 5;
@@ -123,6 +125,12 @@ async function boot(): Promise<void> {
 
   const camTarget = new THREE.Vector3();
   const gliderVec = new THREE.Vector3();
+  // Kokpit kamerası geçicileri: sıcak yolda tahsis yok, boot'ta bir kez kurulur.
+  const cockpitEuler = new THREE.Euler(0, 0, 0, 'YXZ');
+  const cockpitQuat = new THREE.Quaternion();
+  const lookEuler = new THREE.Euler(0, 0, 0, 'YXZ');
+  const cockpitOffset = new THREE.Vector3(0, COCKPIT_HEAD_Y_M, COCKPIT_HEAD_Z_M);
+  const cockpitDir = new THREE.Vector3();
 
   function clampAboveGround(pos: THREE.Vector3): void {
     const groundY = env.terrainAt(pos.x, pos.z).y;
@@ -206,12 +214,13 @@ async function boot(): Promise<void> {
   }
 
   function updateCamera(dt: number): void {
+    // Sürükleme ofseti sönümü chase + kokpitte ortaktır; orbit kendi küresinde döner, etkilenmez.
+    if (cameraMode !== 'orbit' && activePointerId === null && dt > 0) {
+      const decay = Math.exp(-dt / DRAG_DECAY_TAU_S);
+      dragYawOffsetRad *= decay;
+      dragPitchOffsetRad *= decay;
+    }
     if (cameraMode === 'chase') {
-      if (activePointerId === null && dt > 0) {
-        const decay = Math.exp(-dt / DRAG_DECAY_TAU_S);
-        dragYawOffsetRad *= decay;
-        dragPitchOffsetRad *= decay;
-      }
       const az = -state.headingDeg * DEG_TO_RAD + dragYawOffsetRad;
       const baseEl = Math.asin(CHASE_HEIGHT_M / chaseDistM);
       const el = clamp(baseEl + dragPitchOffsetRad, ORBIT_MIN_ELEV_RAD, ORBIT_MAX_ELEV_RAD);
@@ -220,12 +229,24 @@ async function boot(): Promise<void> {
       const k = 1 - Math.exp(-dt / CHASE_TAU_S);
       camera.position.lerp(camTarget, k);
       clampAboveGround(camera.position);
-    } else {
+    } else if (cameraMode === 'orbit') {
       spherePoint(gliderPosVec(), orbitAzimuthRad, orbitElevationRad, effectiveDist(orbitDistM));
       clampAboveGround(camTarget);
       camera.position.copy(camTarget);
+    } else {
+      // Kokpit: gövde tutumu (syncGlider YXZ eşlemesi) + sürükleme bakış ofseti.
+      const headingRad = state.headingDeg * DEG_TO_RAD;
+      const pitchRad = state.pitchDeg * DEG_TO_RAD;
+      const rollRad = state.rollDeg * DEG_TO_RAD;
+      cockpitEuler.set(pitchRad, -headingRad, -rollRad);
+      cockpitQuat.setFromEuler(cockpitEuler);
+      camera.position.copy(cockpitOffset).applyQuaternion(cockpitQuat).add(gliderPosVec());
+      clampAboveGround(camera.position);
+      lookEuler.set(dragPitchOffsetRad, dragYawOffsetRad, 0);
+      cockpitDir.set(0, 0, -1).applyEuler(lookEuler).applyQuaternion(cockpitQuat);
+      camera.lookAt(camTarget.copy(camera.position).addScaledVector(cockpitDir, 10));
     }
-    applyLookAt();
+    if (cameraMode !== 'cockpit') applyLookAt();
     // Dinamik near: oran küçülür, uzak yüzeylerde derinlik hassasiyeti artar (deniz/arazi z-fighting giderir).
     // Tavanlar: hedefe mesafenin beşte biri (planör kırpılmaz) ve irtifanın %8'i büyütür.
     const camDistM = camera.position.distanceTo(gliderPosVec());
@@ -301,12 +322,14 @@ async function boot(): Promise<void> {
     if (cameraMode === 'chase') {
       cameraMode = 'orbit';
       deriveOrbitFromCamera();
+    } else if (cameraMode === 'orbit') {
+      cameraMode = 'cockpit';
     } else {
       cameraMode = 'chase';
       dragYawOffsetRad = 0;
       dragPitchOffsetRad = 0;
     }
-    applyLookAt();
+    if (cameraMode !== 'cockpit') applyLookAt();
   }
 
   const ac = new AbortController();
@@ -372,7 +395,7 @@ async function boot(): Promise<void> {
     const dy = e.clientY - lastPointerY;
     lastPointerX = e.clientX;
     lastPointerY = e.clientY;
-    if (cameraMode === 'chase') {
+    if (cameraMode === 'chase' || cameraMode === 'cockpit') {
       dragYawOffsetRad -= dx * DRAG_RAD_PER_PX;
       dragPitchOffsetRad = clamp(dragPitchOffsetRad - dy * DRAG_RAD_PER_PX, -DRAG_PITCH_LIMIT_RAD, DRAG_PITCH_LIMIT_RAD);
     } else {
@@ -393,7 +416,8 @@ async function boot(): Promise<void> {
     const unitPx = e.deltaMode === 1 ? WHEEL_LINE_PX : e.deltaMode === 2 ? WHEEL_PAGE_PX : 1;
     const stepM = clamp(e.deltaY * unitPx * WHEEL_M_PER_UNIT, -WHEEL_MAX_STEP_M, WHEEL_MAX_STEP_M);
     if (cameraMode === 'chase') chaseDistM = clamp(chaseDistM + stepM, CHASE_MIN_DIST_M, CHASE_MAX_DIST_M);
-    else orbitDistM = clamp(orbitDistM + stepM, ORBIT_MIN_DIST_M, ORBIT_MAX_DIST_M);
+    else if (cameraMode === 'orbit') orbitDistM = clamp(orbitDistM + stepM, ORBIT_MIN_DIST_M, ORBIT_MAX_DIST_M);
+    // Kokpit: tekerlek yok sayılır (mesafe gövdeye sabit).
   }, { passive: false, signal });
 
   canvas.addEventListener('webglcontextlost', (e: Event) => {
@@ -436,7 +460,7 @@ async function boot(): Promise<void> {
     } else if (!started) {
       orbitAzimuthRad += dt * 0.06;
     }
-    world.syncGlider(state, input, dt);
+    world.syncGlider(state, input, dt, cameraMode === 'cockpit');
     updateCamera(dt);
     world.renderer.render(world.scene, camera);
     if (started) {
